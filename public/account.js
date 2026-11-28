@@ -3,7 +3,7 @@ function configureAccount(email){
  const open=$('accountButton'),dialog=$('accountDialog'),fields=$('accountFields'),title=$('accountTitle'),message=$('accountMessage'),submit=$('accountSubmit');
  open.hidden=false;open.textContent=email?'Account':'Sign in';
  if(email)document.querySelector('.foot span').textContent='Fictional cases only · Trees are saved to your account.';
- let stage='email',address='',busy=false,copy=false;
+ let stage='login',address='',busy=false,copy=false;
  const setBusy=value=>{busy=value;submit.disabled=value;$('accountCancel').disabled=value};
  dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault()});
  async function post(action,data){
@@ -15,20 +15,19 @@ function configureAccount(email){
   if(stage==='logout'){
    title.textContent='Your account';fields.textContent='Signed in as '+email+'. Your trees will be here when you sign in again.';submit.textContent='Sign out';return;
   }
-  if(stage==='code'){
-   title.textContent='Check your email';fields.innerHTML='<p>Enter the eight-digit code sent to '+esc(address)+'. It expires in 10 minutes.</p><label for="loginCode">Email code</label><input id="loginCode" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required><button type="button" id="changeAddress">Change email or resend</button>';
-   act('changeAddress',()=>{if(!busy){stage='email';form()}});submit.textContent='Verify and sign in';$('loginCode').focus();return;
-  }
-  title.textContent='Sign in or create an account';fields.innerHTML='<p>Save family trees to your account and reopen them on another device.</p>'+input('loginEmail','Email address',address,'email','required maxlength="254" autocomplete="email"')+'<label class="copy-guest"><input type="checkbox" id="copyGuest">Copy this browser’s saved trees when creating a new account. Returning users open their existing trees.</label>';
-  $('copyGuest').checked=copy;submit.textContent='Send email code';
+  const register=stage==='register';
+  title.textContent=register?'Create an account':'Sign in to Kinfield';
+  fields.innerHTML=input('loginEmail','Email address',address,'email','required maxlength="254" autocomplete="email"')+
+   input('accountPassword',register?'Password (at least 15 characters)':'Password','','password','required maxlength="256" autocomplete="'+(register?'new-password':'current-password')+'" '+(register?'minlength="15"':''))+
+   (register?'<label class="copy-guest"><input type="checkbox" id="copyGuest">Copy this browser’s saved trees into my new account</label>':'')+
+   '<button type="button" id="switchAccount">'+(register?'Already registered? Sign in':'New here? Create an account')+'</button>';
+  if(register)$('copyGuest').checked=copy;
+  submit.textContent=register?'Create account':'Sign in';
+  act('switchAccount',()=>{if(!busy){address=val('loginEmail');if(register)copy=$('copyGuest').checked;stage=register?'login':'register';form()}});
  }
- open.onclick=async()=>{
+ open.onclick=()=>{
   if(flushing||pending||blocked){$('notice').textContent='Resolve pending saves before switching accounts.';return}
-  stage=email?'logout':'email';submit.disabled=false;form();dialog.showModal();
-  if(!email){
-   const status=await fetch('/api/account',{cache:'no-store'}).then(r=>r.json()).catch(()=>null);
-   if(dialog.open&&stage==='email'&&status&&!status.emailEnabled){submit.disabled=true;message.textContent='Email sign-in is awaiting sender configuration. The guest workspace is available.'}
-  }
+  stage=email?'logout':'login';submit.disabled=false;form();dialog.showModal();
  };
  $('accountCancel').onclick=()=>dialog.close();
  $('accountForm').onsubmit=async event=>{
@@ -37,8 +36,9 @@ function configureAccount(email){
   setBusy(true);message.textContent='Please wait…';
   try{
    if(stage==='logout'){await post('logout',{});location.reload();return}
-   if(stage==='email'){address=val('loginEmail').toLowerCase();copy=$('copyGuest').checked;await post('code',{email:address});stage='code';form()}
-   else{await post('verify',{code:val('loginCode'),copyGuest:copy});location.reload()}
+   const register=stage==='register';
+   await post(stage,{email:val('loginEmail'),password:$('accountPassword').value,copyGuest:register&&$('copyGuest').checked});
+   location.reload();
   }catch(err){message.textContent=err.message}finally{setBusy(false)}
  };
 }
