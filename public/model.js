@@ -15,7 +15,24 @@ function examples(){
  makePerson('t','Thomas','M',70),
  makePerson('e','Eleanor','F',39,['l','t'],[diagnosis('Colorectal',37,'Pathology report','DEMO-P28')]),
  makePerson('j','James','M',43,['l','t'])]},
- griffithsFamily()];
+ griffithsFamily(), wynneFamily()];
+}
+function wynneFamily(){
+ const key='DEMO-W52-BRCA2';
+ const positive=ref=>({variant:'BRCA2 · heterozygous familial pathogenic variant',familialKey:key,
+  dominant:true,variantClass:'pathogenic',labRef:ref});
+ const unaffected={historyStatus:'unaffected'};
+ return {demoId:'wynne',name:'Wynne family',code:'FM–052',index:'rhiannon',people:[
+  makePerson('agnes','Agnes','F',89,[],[diagnosis('Breast',45,'Pathology report','DEMO-WP01')],positive('DEMO-W01')),
+  makePerson('tomas','Tomas','M',68,['agnes'],[],unaffected),
+  makePerson('delyth','Delyth','F',65,['agnes'],[diagnosis('Breast',48,'Pathology report','DEMO-WP02')],positive('DEMO-W02')),
+  makePerson('idris','Idris','M',61,['agnes'],[],{...unaffected,variant:'Targeted test · familial BRCA2 variant absent',
+   familialKey:key,variantClass:'negative',labRef:'DEMO-W03'}),
+  makePerson('rhiannon','Rhiannon','F',46,['tomas'],[],unaffected),
+  makePerson('osian','Osian','M',38,['delyth'],[],unaffected),
+  makePerson('cerys','Cerys','F',34,['idris'],[],unaffected),
+  makePerson('mari','Mari','F',22,['rhiannon'],[],unaffected)
+ ]};
 }
 function griffithsFamily(){
  const reported=(site,age)=>diagnosis(site,age);

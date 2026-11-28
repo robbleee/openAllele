@@ -10,7 +10,7 @@ const args=process.argv.slice(2);
 const port=Number(process.env.PORT||args[args.indexOf('--port')+1])||3000;
 const {engineUrl,calculateCarrier}=require('./lib/carrier-engine');
 const assets=new Map([['/carrier.js',['carrier.js','text/javascript']],['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
-const complexDemo=require('./db/seed.json').find(f=>f.demoId==='griffiths');
+const namedDemos=require('./db/seed.json').filter(f=>f.demoId);
 const json=(res,status,obj)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(obj));
 async function workspace(req,res,url){
   if(!db)return json(res,503,{error:'Database unavailable'});
@@ -34,7 +34,7 @@ async function workspace(req,res,url){
     const row=found.rows[0]||(await db.query("SELECT 0 AS version,families FROM kinfield_seed WHERE dataset='fictional-v1'")).rows[0];
     if(!row)return json(res,503,{error:'Database has not been initialised'});
     // Earlier workspaces retain their edited families and receive the new example on read.
-    if(!row.families.some(f=>f.demoId===complexDemo.demoId))row.families.push(complexDemo);
+    for(const demo of namedDemos)if(!row.families.some(f=>f.demoId===demo.demoId))row.families.push(demo);
     const error=validateFamilies(row.families);
     if(error)return json(res,422,{error});
     return json(res,200,reporting?assess(row.families,row.version):row);

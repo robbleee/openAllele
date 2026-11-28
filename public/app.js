@@ -35,10 +35,12 @@ async function flush(){
 }
 function selectInitialFamily(){
  if(!families.some(f=>f.demoId==='griffiths'))families.push(griffithsFamily());
+ if(!families.some(f=>f.demoId==='wynne'))families.push(wynneFamily());
  const requested=new URLSearchParams(location.search).get('family');
  if(requested)fi=Math.max(0,families.findIndex(f=>f.demoId===requested));
  const params=new URLSearchParams(location.search);
  id=families[fi].people.find(member=>member.id===params.get('person'))?.id||families[fi].index;
+ if(families[fi].demoId==='wynne')tab='Risk & testing';
  if(params.get('tab')==='risk'){tab='Risk & testing';setView('person')}
 }
 async function start(){
@@ -67,11 +69,11 @@ function setView(view,move=false){
 setView('pedigree');
 document.querySelectorAll('#mobileNav button').forEach(button=>button.onclick=()=>setView(button.dataset.view,true));
 $('memberPick').onchange=()=>showPerson($('memberPick').value);
-function showPerson(newId,area='History'){
+function showPerson(newId,area=fam().demoId==='wynne'?'Risk & testing':'History'){
  id=newId;tab=area;render();setView('person',true);
  if(!phone.matches&&innerWidth<=850)$('sheet').scrollIntoView({block:'start'});
 }
-function bindSelectors(root){root.querySelectorAll('[data-id]').forEach(el=>el.onclick=()=>showPerson(el.dataset.id,el.dataset.area||'History'))}
+function bindSelectors(root){root.querySelectorAll('[data-id]').forEach(el=>el.onclick=()=>showPerson(el.dataset.id,el.dataset.area))}
 function generations(f){
  const depths=new Map(),people=new Map(f.people.map(q=>[q.id,q]));
  const depth=q=>{if(!depths.has(q.id))depths.set(q.id,q.parents.length?1+Math.max(...q.parents.map(k=>depth(people.get(k)))):0);return depths.get(q.id)};
@@ -88,7 +90,15 @@ function tree(){
  const relationship=kinshipLabel(f,index,selected);
  $('treeContext').textContent=selected.name+' · '+relationship+(selected===index?'':' of '+index.name);
  const dxSummary=q=>q.diagnoses.map(d=>d.site+(d.age===null?' (age unknown)':' at '+d.age)).join(' / ');
- const memberRow=q=>'<button class="focus-row '+(q.id===id?'active':'')+'" data-id="'+esc(q.id)+'"><i class="shape '+esc(q.sex)+' '+(q.living?'':'dead ')+(q.diagnoses.length?'affected':'')+'"></i><span><strong>'+esc(q.name)+'</strong><small>'+esc(dxSummary(q)||'No cancer recorded')+'</small></span><span aria-hidden="true">›</span></button>';
+ const branchLabel=q=>{
+  if(f.demoId!=='wynne')return '';
+  const results=familialTransmission(f,q);
+  if(results.length!==1)return '';
+  const r=results[0];
+  if(r.status==='prior')return displayPercent(r.percent)+' prior';
+  return {documented:'Tested positive',negative:'Tested negative',blocked:'Line interrupted',complex:'Review paths'}[r.status]||'';
+ };
+ const memberRow=q=>'<button class="focus-row '+(q.id===id?'active':'')+'" data-id="'+esc(q.id)+'"><i class="shape '+esc(q.sex)+' '+(q.living?'':'dead ')+(q.diagnoses.length?'affected':'')+'"></i><span><strong>'+esc(q.name)+'</strong><small>'+(branchLabel(q)||esc(dxSummary(q)||'No cancer recorded'))+'</small></span><span aria-hidden="true">›</span></button>';
  if(treeMode!=='diagram'){
   const groups=treeMode==='list'?rows.map((r,i)=>['Generation '+(i+1),r]):[
    ['Parents',f.people.filter(q=>selected.parents.includes(q.id))],
@@ -137,7 +147,7 @@ function tree(){
    lines.push('<path stroke-width="'+(selected?2.6:1.4)+'" stroke="'+(selected?'#39745d':'#a4b6ab')+'" d="'+path.join(' ')+'"/>');
   });
  }
- $('tree').innerHTML='<div class="canvas"><div class="plot" style="width:'+width+'px;height:'+height+'px"><svg aria-hidden="true"><g fill="none" stroke="#92a99a" stroke-width="1.6">'+lines.join('')+'</g></svg>'+rows.map((_,i)=>'<span class="gen" style="top:'+(33+i*140)+'px">'+(i<4?['I','II','III','IV'][i]:i+1)+'</span>').join('')+f.people.map(p=>{const [x,y]=pos[p.id];return '<button class="person '+(p.id===id?'sel':'')+'" data-id="'+esc(p.id)+'" aria-label="Select '+esc(p.name)+'" aria-pressed="'+(p.id===id)+'" style="left:'+x+'px;top:'+y+'px"><span class="symbol '+(p.id===f.index?'proband':'')+'"><i class="shape '+esc(p.sex)+' '+(p.living?'':'dead ')+(p.diagnoses.length?'affected':'')+'"></i></span><b>'+esc(p.name)+'</b><small class="sites">'+esc(dxSummary(p)||(p.id===f.index?'Index patient':p.age===null?'Age unknown':(p.living?'Age ':'Died at ')+p.age))+'</small></button>'}).join('')+'</div></div>';bindSelectors($('tree'));
+ $('tree').innerHTML='<div class="canvas"><div class="plot" style="width:'+width+'px;height:'+height+'px"><svg aria-hidden="true"><g fill="none" stroke="#92a99a" stroke-width="1.6">'+lines.join('')+'</g></svg>'+rows.map((_,i)=>'<span class="gen" style="top:'+(33+i*140)+'px">'+(i<4?['I','II','III','IV'][i]:i+1)+'</span>').join('')+f.people.map(p=>{const [x,y]=pos[p.id];return '<button class="person '+(p.id===id?'sel':'')+'" data-id="'+esc(p.id)+'" aria-label="Select '+esc(p.name)+'" aria-pressed="'+(p.id===id)+'" style="left:'+x+'px;top:'+y+'px"><span class="symbol '+(p.id===f.index?'proband':'')+'"><i class="shape '+esc(p.sex)+' '+(p.living?'':'dead ')+(p.diagnoses.length?'affected':'')+'"></i></span><b>'+esc(p.name)+'</b><small class="sites">'+(branchLabel(p)||esc(dxSummary(p)||(p.id===f.index?'Index patient':p.age===null?'Age unknown':(p.living?'Age ':'Died at ')+p.age)))+'</small></button>'}).join('')+'</div></div>';bindSelectors($('tree'));
  const canvas=$('tree').querySelector('.canvas');canvas.dataset.family=String(fi);
  canvas.scrollLeft=previousOffset??Math.max(0,pos[id][0]-cardWidth/2);
 }
@@ -178,7 +188,7 @@ $('form').onsubmit=e=>{e.preventDefault();try{if(submitAction()!==false)$('dlg')
 function editPerson(){const p=person();modal('Edit person',input('nm','Name',p.name,'text','required')+select('sex','Sex recorded at birth',[['F','Female'],['M','Male'],['U','Unknown']],p.sex)+input('age','Current age or age at death',p.age,'number',range)+(p.diagnoses.length?'':select('personalHistory','Personal cancer history',[['unknown','Unknown or not yet reviewed'],['unaffected','Reviewed: no personal cancer reported']],p.historyStatus||'unknown'))+select('alive','Vital status',[['yes','Living'],['no','Deceased']],p.living?'yes':'no'),()=>{const age=num('age');if(age!==null&&p.diagnoses.some(d=>d.age!==null&&d.age>age))throw Error('A diagnosis comes after the recorded age. Check both entries.');if(!val('nm'))throw Error('Enter a name.');if(!p.diagnoses.length)p.historyStatus=val('personalHistory');Object.assign(p,{name:val('nm'),sex:val('sex'),age,living:val('alive')==='yes'});save()})}
 function editDx(i){const p=person(),d=p.diagnoses[i]||diagnosis('',null);modal(i===undefined?'Add diagnosis':'Edit diagnosis and evidence',input('site','Primary cancer site',d.site,'text','required')+input('dxage','Age at diagnosis (if known)',d.age,'number',range)+select('tn','Triple-negative breast pathology',[['unknown','Unknown or not applicable'],['yes','Documented triple negative']],d.tripleNegative?'yes':'unknown')+select('src','Evidence source',sources.map(x=>[x,x]),d.source)+input('ref','Record reference',d.ref)+'<p class="sub">Use registry confirmation only after reviewing the record via your authorised local pathway. Enter a fictional reference here.</p>',()=>{if(!val('site'))throw Error('Enter the primary site.');if(val('src')!=='Family reported'&&!val('ref'))throw Error('Enter the supporting record reference.');if(p.age!==null&&num('dxage')!==null&&num('dxage')>p.age)throw Error('Age at diagnosis exceeds the recorded age.');const item=diagnosis(val('site'),num('dxage'),val('src'),val('ref'));item.tripleNegative=cancerSite(item.site)==='breast'&&val('tn')==='yes';delete p.historyStatus;if(i===undefined)p.diagnoses.push(item);else p.diagnoses[i]=item;save()})}
 for(const mode of ['diagram','focus','list'])act(mode+'Mode',()=>{treeMode=mode;tree()});act('addRel',()=>{const p=person();modal('Add a relative of '+p.name,select('rel','Relationship to '+esc(p.name),Object.keys(relationshipSlots).map(x=>[x,x]))+input('nm','Relative’s name','','text','required'),()=>{const f=structuredClone(fam()),base=f.people.find(q=>q.id===id),rel=val('rel');if(['mother','father'].includes(rel)&&matches(f,base,{rel}).length)throw Error('This parent is already on the pedigree. Select them to edit.');const q=addRelative(f,base,rel,val('nm'));families[fi]=f;id=q.id;tab='History';setView('person',true);save()})});
-$('families').onchange=e=>{if(e.target.value==='new'){render();modal('New fictional family',input('fn','Family name','','text','required')+input('nm','Index patient name','','text','required')+select('sex','Sex recorded at birth',[['U','Unknown'],['F','Female'],['M','Male']]),()=>{const idx=crypto.randomUUID();families.push({name:val('fn'),code:'Demo case',index:idx,people:[makePerson(idx,val('nm'),val('sex'),null)]});fi=families.length-1;id=idx;tab='History';setView('pedigree',true);save()});return}fi=Number(e.target.value);id=fam().index;tab='History';setView('pedigree',true);render()};
+$('families').onchange=e=>{if(e.target.value==='new'){render();modal('New fictional family',input('fn','Family name','','text','required')+input('nm','Index patient name','','text','required')+select('sex','Sex recorded at birth',[['U','Unknown'],['F','Female'],['M','Male']]),()=>{const idx=crypto.randomUUID();families.push({name:val('fn'),code:'Demo case',index:idx,people:[makePerson(idx,val('nm'),val('sex'),null)]});fi=families.length-1;id=idx;tab='History';setView('pedigree',true);save()});return}fi=Number(e.target.value);id=fam().index;tab=fam().demoId==='wynne'?'Risk & testing':'History';setView('pedigree',true);render()};
 act('intake',()=>{const p=person();modal('Enter history for '+p.name,'<p>Write one relative and diagnosis per sentence, from '+esc(p.name)+'’s perspective. Review the matches before adding them.</p><label for="narr">Family history</label><textarea id="narr" required placeholder="My maternal aunt Ruth had breast cancer at 44. My father had prostate cancer at 56."></textarea>',()=>{
  const rows=parseHistory(val('narr'));if(!rows.some(r=>r.rel))throw Error('No supported statements found. Try “My mother had breast cancer at 42.” Complex or uncertain statements need manual entry.');
  modal('Review extracted history',rows.map((r,i)=>{if(!r.rel)return '<div class="check">'+esc(r.raw)+'<br><b>Unparsed · enter manually</b></div>';let qs=matches(fam(),p,r);let def=suggestedMatch(qs,r);return '<div class="record"><b>'+esc(r.raw)+'</b><small>'+esc(r.site)+' · '+(r.age??'unknown age')+' · Family reported</small>'+select('match'+i,'Apply to',[['skip','Skip this statement'],...qs.map(q=>[q.id,q.name]),...((['mother','father'].includes(r.rel)&&qs.length)?[]:[['new','Create '+(r.name||r.rel)]])],def)+'</div>'}).join(''),()=>{

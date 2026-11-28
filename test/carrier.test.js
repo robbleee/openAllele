@@ -53,3 +53,11 @@ test('local model adapter sends reviewed file and rejects incorrect target befor
   assert.deepEqual((await run('carys')).response,report());assert.equal(count,1);
  }finally{delete process.env.KINFIELD_BWS_TOKEN;delete process.env.KINFIELD_BWS_URL;server.closeAllConnections();server.close()}
 });
+test('Wynne pedigree illustrates four generations and three distinct test histories',()=>{
+ const f=examples().find(f=>f.demoId==='wynne');
+ assert.deepEqual(f,require('../db/seed.json').find(f=>f.demoId==='wynne'));
+ assert.equal(validateFamilies([f]),null);
+ for(const [id,expected] of Object.entries({agnes:'documented',tomas:50,rhiannon:25,mari:12.5,delyth:'documented',osian:50,idris:'negative',cerys:'blocked'})){
+  const results=forPerson(f,id);assert.equal(results.length,1);assert.equal(results[0].percent??results[0].status,expected);
+ }
+});

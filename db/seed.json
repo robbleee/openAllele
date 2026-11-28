@@ -534,5 +534,146 @@
         "risk": null
       }
     ]
+  },
+  {
+    "demoId": "wynne",
+    "name": "Wynne family",
+    "code": "FM–052",
+    "index": "rhiannon",
+    "people": [
+      {
+        "id": "agnes",
+        "name": "Agnes",
+        "sex": "F",
+        "age": 89,
+        "parents": [],
+        "diagnoses": [
+          {
+            "site": "Breast",
+            "age": 45,
+            "source": "Pathology report",
+            "ref": "DEMO-WP01"
+          }
+        ],
+        "living": true,
+        "variant": "BRCA2 · heterozygous familial pathogenic variant",
+        "risk": null,
+        "familialKey": "DEMO-W52-BRCA2",
+        "dominant": true,
+        "variantClass": "pathogenic",
+        "labRef": "DEMO-W01"
+      },
+      {
+        "id": "tomas",
+        "name": "Tomas",
+        "sex": "M",
+        "age": 68,
+        "parents": [
+          "agnes"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null,
+        "historyStatus": "unaffected"
+      },
+      {
+        "id": "delyth",
+        "name": "Delyth",
+        "sex": "F",
+        "age": 65,
+        "parents": [
+          "agnes"
+        ],
+        "diagnoses": [
+          {
+            "site": "Breast",
+            "age": 48,
+            "source": "Pathology report",
+            "ref": "DEMO-WP02"
+          }
+        ],
+        "living": true,
+        "variant": "BRCA2 · heterozygous familial pathogenic variant",
+        "risk": null,
+        "familialKey": "DEMO-W52-BRCA2",
+        "dominant": true,
+        "variantClass": "pathogenic",
+        "labRef": "DEMO-W02"
+      },
+      {
+        "id": "idris",
+        "name": "Idris",
+        "sex": "M",
+        "age": 61,
+        "parents": [
+          "agnes"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "Targeted test · familial BRCA2 variant absent",
+        "risk": null,
+        "historyStatus": "unaffected",
+        "familialKey": "DEMO-W52-BRCA2",
+        "variantClass": "negative",
+        "labRef": "DEMO-W03"
+      },
+      {
+        "id": "rhiannon",
+        "name": "Rhiannon",
+        "sex": "F",
+        "age": 46,
+        "parents": [
+          "tomas"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null,
+        "historyStatus": "unaffected"
+      },
+      {
+        "id": "osian",
+        "name": "Osian",
+        "sex": "M",
+        "age": 38,
+        "parents": [
+          "delyth"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null,
+        "historyStatus": "unaffected"
+      },
+      {
+        "id": "cerys",
+        "name": "Cerys",
+        "sex": "F",
+        "age": 34,
+        "parents": [
+          "idris"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null,
+        "historyStatus": "unaffected"
+      },
+      {
+        "id": "mari",
+        "name": "Mari",
+        "sex": "F",
+        "age": 22,
+        "parents": [
+          "rhiannon"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null,
+        "historyStatus": "unaffected"
+      }
+    ]
   }
 ]
