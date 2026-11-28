@@ -3,8 +3,11 @@ const fs=require('node:fs');
 const path=require('node:path');
 function connect(){
   if(!process.env.DATABASE_URL) throw Error('DATABASE_URL is required');
-  return new Pool({connectionString:process.env.DATABASE_URL,max:4,connectionTimeoutMillis:10000,
-    ssl:process.env.DYNO ? {rejectUnauthorized:false} : undefined});
+  const ca=process.env.DATABASE_CA_CERT;
+  const pool=new Pool({connectionString:process.env.DATABASE_URL,max:4,connectionTimeoutMillis:10000,
+    ssl:ca?{ca,rejectUnauthorized:true}:process.env.DYNO?{rejectUnauthorized:false}:undefined});
+  pool.on('error',()=>console.error('Idle database connection closed unexpectedly'));
+  return pool;
 }
 async function migrate(db){
   const client=await db.connect();

@@ -1,10 +1,11 @@
 // Compare the same testing rules against two versions of a fictional family.
 function compareTesting(recorded, hypothetical) {
  const differences = [];
+ const recordedContext=pedigreeContext(recorded),trialContext=pedigreeContext(hypothetical);
  for (const person of recorded.people) {
   const counterpart = hypothetical.people.find(member => member.id === person.id);
-  const before = routes(recorded, person);
-  const after = routes(hypothetical, counterpart);
+  const before = routes(recorded, person, recordedContext);
+  const after = routes(hypothetical, counterpart, trialContext);
   const uniqueTo = (left, right) => left.filter(item =>
    !right.some(other => other.code === item.code && other.reason === item.reason)
   );

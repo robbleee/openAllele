@@ -5,10 +5,10 @@ function examples(){
  {name:'Morgan family',code:'FM–014',index:'s',people:[
  makePerson('g','Margaret','F',78,[],[diagnosis('Ovarian',53)]),
  makePerson('h','Peter','M',81),
- makePerson('m','Helen','F',56,['g','h'],[diagnosis('Breast',36,'Pathology report','DEMO-P17')],{variant:'BRCA1 · fictional lab report G17',dominant:true}),
+ makePerson('m','Helen','F',56,['g','h'],[diagnosis('Breast',36,'Pathology report','DEMO-P17')],{variant:'BRCA1 · fictional lab report G17',dominant:true,variantClass:'pathogenic',labRef:'DEMO-G17'}),
  makePerson('a','Ruth','F',52,['g','h'],[diagnosis('Breast',44)]),
  makePerson('f','David','M',58),
- makePerson('s','Sophie','F',32,['m','f'],[],{risk:24}),
+ makePerson('s','Sophie','F',32,['m','f'],[],{risk:24,historyStatus:'unaffected'}),
  makePerson('b','Daniel','M',29,['m','f'])]},
  {name:'Evans family',code:'FM–028',index:'e',people:[
  makePerson('l','Lucy','F',68,[],[diagnosis('Endometrial',48)]),
@@ -26,13 +26,13 @@ function griffithsFamily(){
   makePerson('emrys','Emrys','M',89,[],[reported('Prostate',78)]),
   makePerson('irene','Irene','F',76,[],[registry('Endometrial',47,'03'),registry('Colorectal',61,'04')],{living:false}),
   makePerson('oswyn','Oswyn','M',88),
-  makePerson('elin','Elin','F',66,['mabli','emrys'],[pathology('Breast',38,'05'),registry('Ovarian',57,'06')],{variant:'BRCA1 · heterozygous pathogenic variant · fictional laboratory report G41',dominant:true}),
+  makePerson('elin','Elin','F',66,['mabli','emrys'],[pathology('Breast',38,'05'),registry('Ovarian',57,'06')],{variant:'BRCA1 · heterozygous pathogenic variant · fictional laboratory report G41',dominant:true,variantClass:'pathogenic',labRef:'DEMO-G41'}),
   makePerson('huw','Huw','M',68,['irene','oswyn'],[registry('Colorectal',51,'07')]),
   makePerson('gwen','Gwen','F',62,['mabli','emrys'],[reported('Breast',43)]),
   makePerson('aled','Aled','M',64,['mabli','emrys'],[reported('Pancreatic',null)],{living:false}),
   makePerson('nia','Nia','F',65,['irene','oswyn'],[pathology('Endometrial',49,'08')]),
   makePerson('bethan','Bethan','F',41,['gwen'],[reported('Breast',39)]),
-  makePerson('carys','Carys','F',43,['elin','huw']),
+  makePerson('carys','Carys','F',43,['elin','huw'],[],{historyStatus:'unaffected'}),
   makePerson('owain','Owain','M',45),
   makePerson('lowri','Lowri','F',40,['elin','huw'],[pathology('Breast',36,'09')]),
   makePerson('rhys','Rhys','M',37,['elin','huw']),
@@ -62,47 +62,135 @@ function kinshipLabel(f,base,q){
 }
 const nhs='https://www.england.nhs.uk/wp-content/uploads/2018/08/rare-and-inherited-disease-eligibility-criteria-v9.2.pdf';
 const nice='https://www.nice.org.uk/guidance/cg164/chapter/recommendations';
-function ancestors(f,id,seen=new Set()){if(seen.has(id))return seen;seen.add(id);for(const p of f.people.find(x=>x.id===id)?.parents||[])ancestors(f,p,seen);return seen}
-function related(f,p,q){const a=ancestors(f,p.id);return [...ancestors(f,q.id)].some(x=>a.has(x))}
+function pedigreeContext(f){
+ const people=new Map(f.people.map(p=>[p.id,p])), cache=new Map();
+ function ancestors(id){
+  if(cache.has(id))return cache.get(id);
+  const found=new Set(),pending=[id];
+  while(pending.length){
+   const key=pending.pop();
+   if(found.has(key))continue;
+   found.add(key);
+   for(const parent of people.get(key)?.parents||[])pending.push(parent);
+  }
+  cache.set(id,found);return found;
+ }
+ function related(p,q){
+  const a=ancestors(p.id),b=ancestors(q.id);
+  for(const key of a)if(b.has(key))return true;
+  return false;
+ }
+ // A targeted negative can interrupt only the documented familial variant's path.
+ function possibleTransmission(person,carrier){
+  if(!related(person,carrier))return false;
+  const key=carrier.familialKey?.trim();
+  if(!key||!carrier.dominant)return true;
+  const reachableAncestors=start=>{
+   const seen=new Set(),pending=[start];
+   while(pending.length){
+    const member=pending.pop();
+    if(seen.has(member.id))continue;
+    if(member.variantClass==='negative'&&member.labRef?.trim()&&member.familialKey?.trim()===key)continue;
+    seen.add(member.id);
+    for(const id of member.parents)pending.push(people.get(id));
+   }
+   return seen;
+  };
+  const carrierSide=reachableAncestors(carrier);
+  for(const key of reachableAncestors(person))if(carrierSide.has(key))return true;
+  return false;
+ }
+ return {related,possibleTransmission,carriers:f.people.filter(actionableVariant)};
+}
+function related(f,p,q){return pedigreeContext(f).related(p,q)}
+function actionableVariant(p){
+ return Boolean(p.variant&&['pathogenic','likely-pathogenic'].includes(p.variantClass)&&typeof p.labRef==='string'&&p.labRef.trim());
+}
+function cancerSite(value){
+ const site=value.trim().toLowerCase().replace(/\s+/g,' ').replace(/ cancer$/,'');
+ return ({colon:'colorectal',rectal:'colorectal',ovary:'ovarian',pancreas:'pancreatic'})[site]||site;
+}
 function firstDegree(f,p,q){return p.parents.includes(q.id)||q.parents.includes(p.id)||(p.parents.length===2&&p.parents.every(id=>q.parents.includes(id)))}
+function closeBloodRelative(f,p,q){
+ if(p.id===q.id)return false;
+ if(firstDegree(f,p,q)||p.parents.some(k=>q.parents.includes(k)))return true;
+ const olderGeneration=(child,other)=>child.parents.some(key=>{
+  const parent=f.people.find(member=>member.id===key);
+  return parent.parents.includes(other.id)||(parent.parents.length===2&&other.parents.length===2&&parent.parents.every(k=>other.parents.includes(k)));
+ });
+ return olderGeneration(p,q)||olderGeneration(q,p);
+}
+function pancreaticClues(f,p,d){
+ if(d.age===null||d.age>=70)return [];
+ if(d.age<60)return ['diagnosis before 60'];
+ const earlyAssociated=x=>['ovarian','high grade ovarian','high-grade ovarian'].includes(cancerSite(x.site))||
+  (['breast','melanoma'].includes(cancerSite(x.site))&&x.age!==null&&x.age<60);
+ const relatives=f.people.filter(q=>closeBloodRelative(f,p,q));
+ const pancreatic=relatives.filter(q=>q.diagnoses.some(x=>cancerSite(x.site)==='pancreatic'));
+ const early=pancreatic.filter(q=>q.diagnoses.some(x=>cancerSite(x.site)==='pancreatic'&&x.age!==null&&x.age<60));
+ const other=relatives.filter(q=>q.diagnoses.some(earlyAssociated));
+ const clues=[];
+ if(p.diagnoses.some(earlyAssociated))clues.push('an additional qualifying personal cancer history');
+ if(early.length)clues.push('early pancreatic cancer in '+early.map(q=>q.name).join(', '));
+ if(pancreatic.length>=2)clues.push('pancreatic cancer in '+pancreatic.map(q=>q.name).join(', '));
+ if(other.length>=2)clues.push('qualifying associated cancers in '+other.map(q=>q.name).join(', '));
+ return clues;
+}
 const indicationBySite={
  'renal':'R224 · inherited renal cancer','kidney':'R224 · inherited renal cancer','renal cell':'R224 · inherited renal cancer',
  'melanoma':'R254 · familial melanoma','diffuse gastric':'R215 · hereditary diffuse gastric cancer','retinoblastoma':'R219 · retinoblastoma',
  'sarcoma':'R457 · sarcoma','gist':'R363 · inherited GIST predisposition'
 };
-function routes(f,p){
+function routes(f,p,context=pedigreeContext(f)){
  const hits=[];const push=(code,reason)=>hits.push({code,reason});
  if(!p.living){push('Specialist review','Review stored material and available living affected relatives.');return hits}
- const carriers=f.people.filter(q=>q.id!==p.id&&q.variant&&related(f,p,q));
- if(!p.diagnoses.length&&!p.variant&&carriers.length&&p.age!==null&&p.age>=18)push('R242 · predictive review','Documented familial variant in '+carriers.map(x=>x.name).join(', ')+'. Verify the transmitting branch, intervening test results, consent and the original laboratory report.');
+ const carriers=context.carriers.filter(q=>q.id!==p.id&&context.possibleTransmission(p,q));
+ if(!p.diagnoses.length&&carriers.length&&!actionableVariant(p)){
+  const refs=carriers.map(q=>q.name+' ('+q.labRef+')').join(', ');
+  if(p.variant)push('Reconcile laboratory reports','Compare the person’s existing result with the exact familial finding in '+refs+'. Establish whether the same variant was tested.');
+  else if(p.historyStatus==='unaffected'&&p.age!==null&&p.age>=18)push('R242 · predictive review','Familial finding in '+refs+'. Verify the transmitting branch, intervening test results, consent and the original report.');
+  else push('Clarify predictive-testing context','Familial finding in '+refs+'. Check personal cancer history, age and the appropriate clinical genetics pathway.');
+ }
  for(const d of p.diagnoses){
- const site=d.site.trim().toLowerCase();const age=d.age;
+ const site=cancerSite(d.site);const age=d.age;
  if(site==='breast'){
- const earlyRelative=f.people.find(q=>q.id!==p.id&&firstDegree(f,p,q)&&q.diagnoses.some(x=>x.site.toLowerCase()==='breast'&&x.age!==null&&x.age<45));
- const clues=[age!==null&&age<40&&'breast cancer before 40',p.sex==='M'&&'male breast cancer',age!==null&&age<45&&earlyRelative&&('first-degree relative '+earlyRelative.name+' also diagnosed before 45')].filter(Boolean);
- push('R208 · diagnostic review',clues.length?'Criterion indicated by '+clues.join(' and ')+'. Verify diagnoses and other directory requirements.':'Review pathology, bilateral disease, age, ancestry and family history against R208. Eligibility unresolved.');
- }else if(site.includes('ovarian'))push('R207 / R208 · diagnostic review','Confirm histology, grade and the breast cancer history before choosing an indication.');
+ const earlyRelatives=f.people.filter(q=>q.id!==p.id&&firstDegree(f,p,q)&&q.diagnoses.some(x=>cancerSite(x.site)==='breast'&&x.age!==null&&x.age<45));
+ const clues=[age!==null&&age<40&&'breast cancer before 40',age!==null&&age<60&&d.tripleNegative===true&&d.source!=='Family reported'&&d.ref&&'triple-negative breast cancer before 60',p.sex==='M'&&'male breast cancer',age!==null&&age<45&&earlyRelatives.length>0&&('first-degree relative(s) diagnosed before 45: '+earlyRelatives.map(q=>q.name+' ['+q.diagnoses.filter(x=>cancerSite(x.site)==='breast'&&x.age!==null&&x.age<45).map(x=>x.source+(x.ref?' '+x.ref:'')).join(', ')+']').join(', '))].filter(Boolean);
+ push('R208 · diagnostic review',clues.length?'Criterion indicated by '+clues.join(' and ')+'. Source: '+d.source+(d.ref?' ('+d.ref+')':'')+'. Verify diagnoses and other directory requirements.':'Review pathology, bilateral disease, age, ancestry and family history against R208. Eligibility unresolved.');
+ }else if(['ovarian','high grade ovarian','high-grade ovarian'].includes(site))push('R207 / R208 · diagnostic review','Confirm histology, grade and the breast cancer history before choosing an indication.');
  else if(/^(colorectal|colon|rectal|endometrial|small bowel)$/.test(site)){
  if(age!==null&&age<40)push('R211 · diagnostic review','Diagnosis before 40. Check the indication and tumour work-up with the genomic laboratory.');
+ if(site!=='small bowel'&&p.parents.length===2){
+  const siblings=f.people.filter(q=>q.id!==p.id&&q.parents.length===2&&p.parents.every(k=>q.parents.includes(k)));
+  const affected=siblings.filter(q=>q.diagnoses.some(x=>['colorectal','endometrial'].includes(cancerSite(x.site))));
+  const early=affected.some(q=>q.diagnoses.some(x=>['colorectal','endometrial'].includes(cancerSite(x.site))&&x.age!==null&&x.age<50));
+  if(affected.length>=2&&early)push('R211 · diagnostic review','Colorectal or endometrial cancer in the proband and at least two siblings ('+affected.map(q=>q.name).join(', ')+'), with a diagnosis before 50. Verify the documented sites, ages and relationships.');
+ }
  if(site!=='small bowel')push('R210 · Lynch review','Retrieve tumour MMR immunohistochemistry or MSI results and indicated follow-up before assessing germline eligibility.');
  }else if(/^(prostate|pancreatic)$/.test(site)){
- push(site==='prostate'?'R430 · inherited prostate cancer':'R367 · inherited pancreatic cancer','Review the site-specific diagnostic indication, histology and family structure.');
- push('R208 · overlapping indication','Consider the relevant family history and validated carrier probability or Manchester score before interpreting eligibility.');
+ const clues=site==='pancreatic'?pancreaticClues(f,p,d):age!==null&&age<50?['diagnosis before 50']:[];
+ push(site==='prostate'?'R430 · inherited prostate cancer':'R367 · inherited pancreatic cancer',
+  clues.length?'Criterion indicated by '+clues.join(' and ')+'. Diagnosis source: '+d.source+'. Verify the evidence before testing.':'Check the full directory criteria and missing personal or family details. Eligibility unresolved.');
+ const associated=site==='prostate'?['breast','high grade ovarian','high-grade ovarian','pancreatic']:['breast','high grade ovarian','high-grade ovarian','prostate'];
+ const relevant=f.people.filter(q=>q.id!==p.id&&context.related(p,q)&&q.diagnoses.some(x=>associated.includes(cancerSite(x.site))));
+ if(relevant.length)push('R208 · overlapping indication','Relevant family history in '+relevant.map(q=>q.name).join(', ')+'. Check histology and the required carrier probability or Manchester score.');
+
  }
  else if(indicationBySite[site])push(indicationBySite[site],'Phenotype-matched directory entry. Verify histology, age and family criteria with clinical genetics.');
  else push('Specialist review',d.site+' is recorded. Match the phenotype to the current test directory with clinical genetics.');
  }
- if(!hits.length)push('Review required',p.variant?'A familial variant is already documented for this person. Review their existing result.':'No automatic testing indication established from the information entered.');
+ if(!hits.length)push('Review required',p.variant?'A laboratory result or note is already recorded. Check its classification and the exact variant tested.':'No automatic testing indication established from the information entered.');
  return hits.filter((r,i)=>hits.findIndex(x=>x.code===r.code&&x.reason===r.reason)===i);
 }
 function riskBand(v){return v<17?'Near population':v<30?'Moderate':'High'}
-function review(f,p){
+function review(f,p,context=pedigreeContext(f)){
  const checks=[];for(const d of p.diagnoses){
  if(d.age===null)checks.push('Ask the age at diagnosis of '+d.site.toLowerCase()+' cancer.');
  if(d.source==='Family reported')checks.push('Clarify the primary site and age for '+d.site.toLowerCase()+' cancer. If it changes testing or management, seek verification through the local registry or pathology pathway.');
  }
- if(!p.diagnoses.length)checks.push('Confirm whether the absence of recorded diagnoses reflects a negative personal cancer history.');
- const unverified=f.people.filter(q=>q.id!==p.id&&related(f,p,q)&&q.diagnoses.some(d=>d.source==='Family reported'));
+ if(p.variant&&!actionableVariant(p))checks.push('Review the germline finding, classification and original laboratory reference before considering cascade testing.');
+ if(!p.diagnoses.length&&p.historyStatus!=='unaffected')checks.push('Confirm whether the absence of recorded diagnoses reflects a negative personal cancer history.');
+ const unverified=f.people.filter(q=>q.id!==p.id&&context.related(p,q)&&q.diagnoses.some(d=>d.source==='Family reported'));
  if(unverified.length)checks.push('Review family-reported diagnoses in '+unverified.map(q=>q.name).join(', ')+' if they influence this assessment.');
  return checks;
 }
@@ -123,6 +211,13 @@ function addRelative(f,base,rel,name){
  if(!base.parents.length)parent(base,'F');
  return newP(relationshipSlots[rel],name||rel,[...base.parents]);
 }
+function suggestedMatch(candidates,row){
+ if(row.name){
+  const named=candidates.filter(q=>q.name.toLowerCase()===row.name.toLowerCase());
+  return named.length===1?named[0].id:'skip';
+ }
+ return ['mother','father'].includes(row.rel)&&candidates.length===1?candidates[0].id:'skip';
+}
 function matches(f,p,row){
  const sex=relationshipSlots[row.rel];let qs=[];
  if(['mother','father'].includes(row.rel))qs=f.people.filter(q=>p.parents.includes(q.id)&&q.sex===sex);
@@ -131,3 +226,5 @@ function matches(f,p,row){
  if(target)qs=f.people.filter(q=>q.id!==target.id&&q.sex===sex&&q.parents.some(x=>target.parents.includes(x)))}
  return qs;
 }
+
+if(typeof module!=='undefined')module.exports={routes,review,pedigreeContext,actionableVariant,cancerSite,examples,suggestedMatch};

@@ -54,7 +54,9 @@
         "variant": "BRCA1 · fictional lab report G17",
         "risk": null,
         "dominant": true,
-        "ai": "AI-authored example · Helen is the affected relative with a pathology-supported breast cancer diagnosis at 36 and a germline report. Review the existing report before discussing additional testing. Clarify which relatives have already had targeted testing."
+        "ai": "AI-authored example · Helen is the affected relative with a pathology-supported breast cancer diagnosis at 36 and a germline report. Review the existing report before discussing additional testing. Clarify which relatives have already had targeted testing.",
+        "variantClass": "pathogenic",
+        "labRef": "DEMO-G17"
       },
       {
         "id": "a",
@@ -101,7 +103,8 @@
         "living": true,
         "variant": "",
         "risk": 24,
-        "ai": "AI-authored example · Sophie is attending without a recorded cancer diagnosis. Her mother Helen has a documented fictional BRCA1 result. Check the laboratory report and establish what Sophie understands about targeted predictive testing. Margaret’s ovarian and Ruth’s breast diagnoses are family-reported."
+        "ai": "AI-authored example · Sophie is attending without a recorded cancer diagnosis. Her mother Helen has a documented fictional BRCA1 result. Check the laboratory report and establish what Sophie understands about targeted predictive testing. Margaret’s ovarian and Ruth’s breast diagnoses are family-reported.",
+        "historyStatus": "unaffected"
       },
       {
         "id": "b",
@@ -300,7 +303,9 @@
         "living": true,
         "variant": "BRCA1 · heterozygous pathogenic variant · fictional laboratory report G41",
         "risk": null,
-        "dominant": true
+        "dominant": true,
+        "variantClass": "pathogenic",
+        "labRef": "DEMO-G41"
       },
       {
         "id": "huw",
@@ -418,7 +423,8 @@
         "diagnoses": [],
         "living": true,
         "variant": "",
-        "risk": null
+        "risk": null,
+        "historyStatus": "unaffected"
       },
       {
         "id": "owain",
