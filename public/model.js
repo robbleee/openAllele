@@ -211,7 +211,7 @@ function review(f,p,context=pedigreeContext(f)){
  if(unverified.length)checks.push('Review family-reported diagnoses in '+unverified.map(q=>q.name).join(', ')+' if they influence this assessment.');
  return checks;
 }
-const relationshipSlots={mother:'F',father:'M',sister:'F',brother:'M',daughter:'F',son:'M','maternal aunt':'F','maternal uncle':'M','paternal aunt':'F','paternal uncle':'M','maternal grandmother':'F','maternal grandfather':'M','paternal grandmother':'F','paternal grandfather':'M'};
+const relationshipSlots={mother:'F',father:'M',sister:'F',brother:'M',daughter:'F',son:'M',child:'U','maternal aunt':'F','maternal uncle':'M','paternal aunt':'F','paternal uncle':'M','maternal grandmother':'F','maternal grandfather':'M','paternal grandmother':'F','paternal grandfather':'M'};
 function addRelative(f,base,rel,name){
  const newP=(sex,label,parents=[])=>{const q=makePerson(crypto.randomUUID(),label,sex,null,parents);f.people.push(q);return q};
  const parent=(p,sex)=>{let q=f.people.find(x=>p.parents.includes(x.id)&&x.sex===sex);if(!q){if(p.parents.length>=2)throw Error('Review existing parents before adding this relationship.');q=newP(sex,'Unnamed '+(sex==='F'?'mother':'father'));p.parents.push(q.id)}return q};
@@ -221,7 +221,7 @@ function addRelative(f,base,rel,name){
   const sub={aunt:'sister',uncle:'brother',grandmother:'mother',grandfather:'father'}[kind];
   return addRelative(f,via,sub,name);
  }
- if(rel==='daughter'||rel==='son')return newP(relationshipSlots[rel],name||rel,[base.id]);
+ if(['child','daughter','son'].includes(rel))return newP(relationshipSlots[rel],name||rel,[base.id]);
  if(!base.parents.length)parent(base,'F');
  return newP(relationshipSlots[rel],name||rel,[...base.parents]);
 }
@@ -235,7 +235,7 @@ function suggestedMatch(candidates,row){
 function matches(f,p,row){
  const sex=relationshipSlots[row.rel];let qs=[];
  if(['mother','father'].includes(row.rel))qs=f.people.filter(q=>p.parents.includes(q.id)&&q.sex===sex);
- else if(['son','daughter'].includes(row.rel))qs=f.people.filter(q=>q.parents.includes(p.id)&&q.sex===sex);
+ else if(['son','daughter','child'].includes(row.rel))qs=f.people.filter(q=>q.parents.includes(p.id)&&(row.rel==='child'||q.sex===sex));
  else {const target=row.rel.includes(' ')?f.people.find(q=>p.parents.includes(q.id)&&q.sex===(row.rel.startsWith('maternal')?'F':'M')):p;
  if(target&&row.rel.includes('grand'))return f.people.filter(q=>target.parents.includes(q.id)&&q.sex===sex);
  if(target)qs=f.people.filter(q=>q.id!==target.id&&q.sex===sex&&q.parents.some(x=>target.parents.includes(x)))}

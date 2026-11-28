@@ -1,6 +1,6 @@
 'use strict';
-const intakeRelations=['self','mother','father','sister','brother','daughter','son',...['maternal','paternal'].flatMap(side=>['aunt','uncle','grandmother','grandfather'].map(r=>side+' '+r))];
-const kinWords="(?:(?:maternal|paternal)\\s+(?:aunt|uncle|grandmother|grandfather|grandma|grandad|granddad)|mother|mum|mom|father|dad|sister|brother|daughter|son|patient|proband|I)";
+const intakeRelations=['self','mother','father','sister','brother','daughter','son','child',...['maternal','paternal'].flatMap(side=>['aunt','uncle','grandmother','grandfather'].map(r=>side+' '+r))];
+const kinWords="(?:(?:maternal|paternal)\\s+(?:aunt|uncle|grandmother|grandfather|grandma|grandad|granddad)|mother|mum|mom|father|dad|sister|brother|daughter|son|child|patient|proband|I)";
 const kinPrefix="(?:(?:my|her|his|the patient's|patient's|the)\\s+)?";
 // Restrict automatic diagnoses to explicit primaries with an interpretable age.
 const sites={breast:'Breast',ovarian:'Ovarian',ovary:'Ovarian',prostate:'Prostate',pancreatic:'Pancreatic',pancreas:'Pancreatic',colorectal:'Colorectal',bowel:'Colorectal',colon:'Colorectal',rectal:'Colorectal',endometrial:'Endometrial',lung:'Lung',stomach:'Stomach',gastric:'Gastric',kidney:'Kidney',renal:'Renal',melanoma:'Melanoma',thyroid:'Thyroid',bladder:'Bladder',leukaemia:'Leukaemia',lymphoma:'Lymphoma'};

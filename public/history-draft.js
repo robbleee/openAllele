@@ -1,5 +1,5 @@
 'use strict';
-const informalKin={mum:'mother',mom:'mother',dad:'father',m:'mother',f:'father',mgm:'maternal grandmother',mgf:'maternal grandfather',pgm:'paternal grandmother',pgf:'paternal grandfather',maunt:'maternal aunt',paunt:'paternal aunt',gran:'grandmother',nan:'grandmother',grandma:'grandmother',grandad:'grandfather',granddad:'grandfather',patient:'self',proband:'self',i:'self'};
+const informalKin={children:'child',mum:'mother',mom:'mother',dad:'father',m:'mother',f:'father',mgm:'maternal grandmother',mgf:'maternal grandfather',pgm:'paternal grandmother',pgf:'paternal grandfather',maunt:'maternal aunt',paunt:'paternal aunt',gran:'grandmother',nan:'grandmother',grandma:'grandmother',grandad:'grandfather',granddad:'grandfather',patient:'self',proband:'self',i:'self'};
 const kinPattern=/\b(?:(maternal|paternal|mat\.?|pat\.?)\s+)?(grandmothers?|grandfathers?|grandmas?|grandd?ads?|grandparents?|aunt(?:ie)?s?|uncles?|cousins?|sisters?|brothers?|daughters?|sons?|mothers?|fathers?|mum|mom|dad|gran|nan|mgm|mgf|pgm|pgf|maunt|paunt|siblings?|children|child|wife|husband|partner|patient|proband|i)\b/gi;
 const siteMap={breast:'Breast',ovarian:'Ovarian',ovary:'Ovarian',bowel:'Colorectal',colon:'Colorectal',rectal:'Colorectal',colorectal:'Colorectal',pancreatic:'Pancreatic',pancreas:'Pancreatic',prostate:'Prostate',endometrial:'Endometrial',uterine:'Uterine',lung:'Lung',kidney:'Kidney',renal:'Renal',gastric:'Gastric',stomach:'Stomach',melanoma:'Melanoma',thyroid:'Thyroid',bladder:'Bladder',lymphoma:'Lymphoma',leukaemia:'Leukaemia'};
 const relationSex={aunt:'F',uncle:'M',grandmother:'F',grandfather:'M',wife:'F',husband:'M'};
@@ -80,14 +80,14 @@ function draftHistory(family,baseId,note,api){
   if(/^(?:maternal|paternal)(?:\s+(?:side|history|family))?\s*:?$/i.test(line)){side=line.split(/[\s:]/)[0].toLowerCase();continue}
   const explicitSide=line.match(/^(?:on (?:the |my )?)?(maternal|paternal)\s+(?:side|family)\b/i);
   const lineSide=explicitSide?explicitSide[1].toLowerCase():side;
-  const hits=[...line.matchAll(kinPattern)].filter(h=>!(h[2].toLowerCase()==='i'&&/^\s+(?:think|believe|know|have|have got)\s+(?:my |an? |two |three |\d)/i.test(line.slice(h.index+1))));
+  const hits=[...line.matchAll(kinPattern)].filter(h=>!(h[2].toLowerCase()==='i'&&!/\band\s+$/i.test(line.slice(0,h.index))&&/^\s+(?:think|believe|know|have|have got)\s+(?:my |an? |two |three |\d)/i.test(line.slice(h.index+1))));
   if(!hits.length){
    const names=f.people.filter(p=>!/^Unnamed |^(mother|father|sister|brother)$/i.test(p.name)&&line.toLowerCase().startsWith(p.name.toLowerCase()+' '));
    const p=names.length===1?names[0]:/^(she|he)\b/i.test(line)?previous:null;
    if(p)facts(p,line.replace(/^\S+\s*/,''),raw,'self');else flag(raw,'Keep as a source note');
    continue;
   }
-  const prior=previous,repeatPossessive=previousPossessive;previous=null;previousPossessive=false;let lastInClause=null;
+  const prior=previous,repeatPossessive=previousPossessive;previous=null;previousPossessive=false;let lastInClause=null,childParent=null,excludedPartner=false;
   for(let j=0;j<hits.length;j++){
    const h=hits[j],prefix=line.slice(j?hits[j-1].index+hits[j-1][0].length:0,h.index);
    let body=line.slice(h.index+h[0].length,hits[j+1]?.index??line.length).replace(/[,\s]*(?:and|but|with)\s+(?:my|her|his|a|an)?\s*$/i,'').trim();
@@ -95,6 +95,14 @@ function draftHistory(family,baseId,note,api){
    let word=h[2].toLowerCase().replace(/auntie/,'aunt').replace(/s$/,'');
    let rel=informalKin[word]||word,anchor=base;
    if(/\b(?:half|step|adopted|adoptive)[ -]?$/i.test(prefix)||/^[- ]in[- ]law/i.test(body)){flag(raw,'Check the type of family relationship');continue}
+   if(['partner','wife','husband'].includes(rel)){
+    excludedPartner=true;lastInClause=null;continue;
+   }
+   if(['mother','father'].includes(rel)&&(/^(?:[:, ]*(?:is |was )?(?:unknown|unspecified|unidentified|not known|not recorded|not provided|not involved|not in (?:the )?picture))\b/i.test(body)||/\b(?:unknown|unspecified|unidentified)\s*$/i.test(prefix))){
+    lastInClause=null;continue;
+   }
+   if(excludedPartner&&rel!=='self'&&!/\bmy\s*$/i.test(prefix)&&!/^\s*(?:[\p{Lu}][\p{Ll}’'-]+\s+)?and\s+(?:a|an|two|three|four|five|six|\d+)\s*$/u.test(prefix)){flag(raw,'Check the biological relationship');continue}
+   excludedPartner=false;
    const lineage=h[1]?(/^m/i.test(h[1])?'maternal':'paternal'):lineSide;
    if(lineage&&['aunt','uncle','grandmother','grandfather'].includes(rel))rel=lineage+' '+rel;
    const owner=prefix.match(/([\p{L}’'-]+)['’]s\s*$/u);
@@ -106,6 +114,12 @@ function draftHistory(family,baseId,note,api){
     else if(!repeatPossessive&&prior&&prior.id!==base.id&&((/her\s*$/i.test(prefix)&&prior.sex==='F')||(/his\s*$/i.test(prefix)&&prior.sex==='M')))anchor=prior;
     previousPossessive=true;
    }else if(lastInClause&&/\b(?:has|had|with)\s+(?:an?\s+|one\s+|two\s+|three\s+|four\s+|\d+\s+)?$/i.test(prefix))anchor=lastInClause;
+   if(['child','daughter','son'].includes(rel)){
+    const subject=prefix.match(/^([\p{L}’'-]+)\s+(?:has|had)\s+/iu);
+    if(subject){const named=f.people.filter(q=>q.name.toLowerCase()===subject[1].toLowerCase());if(named.length===1)anchor=named[0];else if(/^(she|he)$/i.test(subject[1])&&prior)anchor=prior;else if(!/^(she|he|patient|proband)$/i.test(subject[1])){flag(raw,'Check whose child is described');continue}}
+    if(childParent&&/^(?:[\p{L}’'-]+\s*)?[, :–-]*\b(?:and\s+)?(?:a|an|one|two|three|four|five|six|\d+)?\s*$/iu.test(prefix)&&!owner)anchor=childParent;
+    childParent=anchor;
+   }
    const countMatch=prefix.match(/\b(one|two|three|four|five|six|\d+)\s*$/i);
    const plural=/s$|^children$/i.test(h[2]);
    const count=plural&&countMatch?(quantity[countMatch[1].toLowerCase()]||Number(countMatch[1])):1;

@@ -66,3 +66,25 @@ test('one uncertain diagnosis does not discard an explicit separate primary',()=
  const p=f.people.find(q=>f.people[0].parents.includes(q.id));
  assert.deepEqual(p.diagnoses.map(d=>[d.site,d.age]),[['Breast',42]]);assert(f.historyDrafts[0].pending.length);
 });
+test('each manual child links only to the selected parent, including when another co-parent exists',()=>{
+ const f=family(),p=f.people[0];api.addRelative(f,p,'daughter','Anna');
+ const other={...structuredClone(p),id:'other',name:'Other parent'};f.people.push(other);f.people[1].parents.push(other.id);
+ for(const rel of ['daughter','son','child']){
+  const count=f.people.length,q=api.addRelative(f,p,rel,'');
+  assert.equal(f.people.length,count+1);assert.deepEqual(q.parents,['p']);
+ }
+ assert.equal(api.matches(f,p,{rel:'child'}).length,4);assert.equal(validateFamilies([f]),null);
+});
+test('free text attaches unsexed children, excludes partners and omits unidentified parents',()=>{
+ const f=draft(family(),'I have two children. Their father is unknown. My partner Alex lives with us.');
+ assert.equal(f.people.length,3);
+ for(const p of f.people.slice(1)){assert.equal(p.sex,'U');assert.deepEqual(p.parents,['p'])}
+ assert.equal(draft(family(),"My partner Sam has a daughter.").people.length,1);
+ const g=draft(family(),'My sister Kate has two children.');
+ const kate=g.people.find(q=>q.name==='Kate');
+ assert.equal(g.people.filter(q=>q.parents.length===1&&q.parents[0]===kate.id).length,2);
+});
+test('a jointly described child is linked to the reporting parent only',()=>{
+ const f=draft(family(),'My partner and I have a daughter named Ava.');
+ assert.equal(f.people.length,2);assert.equal(f.people[1].name,'Ava');assert.deepEqual(f.people[1].parents,['p']);
+});
