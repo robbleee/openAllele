@@ -37,6 +37,14 @@ test('PostgreSQL workspace, assessment revision, replay, conflict and session is
   const newest=await(await get('/assessment')).json();assert.equal(newest.revision,2);assert.notEqual(newest.inputHash,old.inputHash);
   assert.deepEqual(await(await get('/assessment?revision=1')).json(),old);
   assert.equal((await fetch(base+'/assessment?revision=1')).status,404);
+  families[0].notes=[{id:'n1',body:'Confirm the family history',updated:new Date().toISOString()}];
+  families[0].people[0].notes=[{id:'p1',body:'Question for next visit',updated:new Date().toISOString()}];
+  const one=[families[0]];
+  assert.equal((await put({families:one,version:2})).status,200);
+  assert.deepEqual((await(await get('/workspace')).json()).families,one);
+  assert.equal((await put({families:[],version:3})).status,200);
+  assert.deepEqual((await(await get('/workspace')).json()).families,[]);
+  assert.deepEqual((await(await get('/assessment')).json()).families,[]);
  }finally{
   if(server&&server.exitCode===null){const done=once(server,'exit');server.kill();await done}
   await db.end();
