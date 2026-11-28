@@ -51,3 +51,27 @@ test('verified workspaces follow the account across devices, keep receipts and r
   assert.equal((await verify(db,expired.secret,expired.code)).status,401);
  }finally{if(server&&server.exitCode===null){const exit=once(server,'exit');server.kill();await exit}await db.end()}
 });
+
+test('Mailgun login codes use the explicitly configured sender domain',async()=>{
+ const {mailTransport,sendCode}=require('../lib/accounts');
+ const env={MAILGUN_API_KEY:'fixture',MAILGUN_DOMAIN:'sandbox.example'};
+ assert.equal(mailTransport(env),null);
+ const active={...env,KINFIELD_MAILGUN_DOMAIN:'notify.example.test',KINFIELD_MAIL_FROM:'login@notify.example.test'};
+ const t=mailTransport(active);
+ assert.equal(mailTransport({...active,KINFIELD_MAIL_FROM:'login@different.test'}),null);
+ await sendCode('user@example.test','01234567',t,async(url,opts)=>{
+  assert.equal(url,'https://api.mailgun.net/v3/notify.example.test/messages');
+  assert.equal(opts.body.get('to'),'user@example.test');assert.equal(opts.body.get('from'),active.KINFIELD_MAIL_FROM);
+  assert.match(opts.body.get('text'),/01234567/);assert.equal(opts.body.get('o:tracking'),'no');
+  return {ok:true};
+ });
+ await assert.rejects(sendCode('user@example.test','01234567',t,async()=>({ok:false})));
+});
+test('public sign-up waits for verification of the exact configured Mailgun domain',async()=>{
+ const {domainReadiness}=require('../lib/accounts'),transport={provider:'mailgun',domain:'notify.example.test',key:'fixture'};
+ for(const [name,state,expected] of [[transport.domain,'unverified',false],['other.example','active',false],[transport.domain,'active',true]]){
+  let calls=0;
+  const ready=domainReadiness(async()=>{calls++;return {ok:true,json:async()=>({domain:{name,state}})}});
+  assert.deepEqual(await Promise.all([ready(transport),ready(transport)]),[expected,expected]);assert.equal(calls,1);
+ }
+});
