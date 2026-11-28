@@ -9,18 +9,21 @@ const db=(process.env.DATABASE_URL||process.env.DYNO)?connect():null;
 const args=process.argv.slice(2);
 const port=Number(process.env.PORT||args[args.indexOf('--port')+1])||3000;
 const {engineUrl,calculateCarrier}=require('./lib/carrier-engine');
-const assets=new Map([['/testing-plan.js',['testing-plan.js','text/javascript']],['/carrier.js',['carrier.js','text/javascript']],['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
+const accounts=require('./lib/accounts');
+const assets=new Map([['/account.js',['account.js','text/javascript']],['/intake.js',['intake.js','text/javascript']],['/intake-ui.js',['intake-ui.js','text/javascript']],['/testing-plan.js',['testing-plan.js','text/javascript']],['/carrier.js',['carrier.js','text/javascript']],['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
 const namedDemos=require('./db/seed.json').filter(f=>f.demoId);
 const json=(res,status,obj)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(obj));
 async function workspace(req,res,url){
   if(!db)return json(res,503,{error:'Database unavailable'});
   let token=(req.headers.cookie||'').match(/(?:^|;\s*)kinfield_session=([a-f0-9]{64})(?:;|$)/)?.[1];
-  if(!token){
+  const account=await accounts.identity(db,req);
+  if(!token&&!account){
     if(req.method!=='GET')return json(res,401,{error:'Open the workspace first'});
     token=crypto.randomBytes(32).toString('hex');
     res.setHeader('Set-Cookie','kinfield_session='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000'+(process.env.DYNO?'; Secure':''));
   }
-  const key=crypto.createHash('sha256').update(token).digest('hex');
+  const key=account?.workspace_key||accounts.hash(token);
+  const scope=accounts.hash('scope:'+key);
   const reporting=url.pathname==='/api/assessment';
   if(reporting&&req.method!=='GET')return json(res,405,{error:'Read-only resource'});
   if(req.method==='GET'){
@@ -37,7 +40,7 @@ async function workspace(req,res,url){
     for(const demo of namedDemos)if(!row.families.some(f=>f.demoId===demo.demoId))row.families.push(demo);
     const error=validateFamilies(row.families);
     if(error)return json(res,422,{error});
-    return json(res,200,reporting?assess(row.families,row.version):row);
+    return json(res,200,reporting?assess(row.families,row.version):{...row,scope,account:account?.email||null});
   }
   if(req.method!=='PUT')return json(res,405,{error:'Unsupported method'});
   if(req.headers['content-type']?.split(';')[0]!=='application/json')return json(res,415,{error:'JSON required'});
@@ -45,6 +48,7 @@ async function workspace(req,res,url){
   for await(const chunk of req){bytes+=chunk.length;if(bytes>1024*1024)return json(res,413,{error:'Workspace too large'});chunks.push(chunk)}
   let body;try{body=JSON.parse(Buffer.concat(chunks).toString())}catch{return json(res,400,{error:'Invalid JSON'})}
   if(!body||!Number.isSafeInteger(body.version)||body.version<0)return json(res,400,{error:'Invalid workspace version'});
+  if((account||body.scope!==undefined)&&body.scope!==scope)return json(res,409,{error:'Workspace changed. Reload before saving.'});
   const error=validateFamilies(body.families);
   if(error)return json(res,422,{error});
   const data=JSON.stringify(body.families);
@@ -66,6 +70,7 @@ http.createServer(async(req,res)=>{
   res.setHeader('Referrer-Policy','no-referrer');
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'");
   const url=new URL(req.url,'http://localhost');
+  if(url.pathname==='/api/account'||url.pathname.startsWith('/api/account/'))return await accounts.authRoute(db,req,res,url,json);
   if(['/api/workspace','/api/assessment'].includes(url.pathname))return await workspace(req,res,url);
   if(url.pathname==='/api/carrier')return await calculateCarrier(req,res,json);
   const asset=assets.get(url.pathname);

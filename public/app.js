@@ -15,6 +15,7 @@ let fi=0,id=families[0].index,tab='History',treeMode='diagram',submitAction=null
 const fam=()=>families[fi],person=()=>fam().people.find(p=>p.id===id);
 const act=(id,fn)=>{let el=$(id);if(el)el.onclick=fn};
 const serverBacked=document.documentElement.dataset.storage==='postgres';
+let workspaceScope=null,accountEmail=null;
 let revision=0, pending=null, flushing=false, blocked=false;
 async function flush(){
  if(flushing||blocked)return;
@@ -23,12 +24,12 @@ async function flush(){
   while(pending){
    const snapshot=pending;pending=null;
    try{
-    const res=await fetch('/api/workspace',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:revision,families:snapshot})});
+    const res=await fetch('/api/workspace',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:revision,scope:workspaceScope,families:snapshot})});
     if(res.status===409){blocked=true;throw Error('Another tab saved a newer version. Reload to use the saved version. Your edits in this tab have not been saved.')}
     if(res.status===422)throw Error((await res.json()).error);
     if(!res.ok)throw Error('Database save failed. Your changes are still in this tab.');
     revision=(await res.json()).version;
-    $('notice').textContent='Saved to the demo database.';
+    $('notice').textContent=accountEmail?'Saved to your account.':'Saved in this guest workspace.';
    }catch(err){pending=pending||snapshot;$('notice').textContent=err.message;if(!blocked){const retry=document.createElement('button');retry.textContent='Retry save';retry.onclick=flush;$('notice').append(' ',retry)}break}
   }
  }finally{flushing=false}
@@ -49,10 +50,11 @@ async function start(){
  $('families').disabled=true;$('intake').disabled=true;$('addRel').disabled=true;$('listMode').disabled=true;
  try{
   const res=await fetch('/api/workspace',{cache:'no-store'});if(!res.ok)throw Error();
-  const data=await res.json();families=data.families;revision=data.version;selectInitialFamily();
+  const data=await res.json();workspaceScope=data.scope;accountEmail=data.account;families=data.families;revision=data.version;selectInitialFamily();
   $('assessmentTools').hidden=false;
   $('notice').textContent='';document.querySelector('.foot span').textContent='Fictional cases only · This browser has its own database-backed workspace.';
   for(const key of ['families','intake','addRel','listMode'])$(key).disabled=false;
+  configureAccount(accountEmail);
   render();
  }catch{$('notice').textContent='Could not load the database. Reload the page to retry.'}
 }
@@ -203,11 +205,7 @@ function editPerson(){const p=person();modal('Edit person',input('nm','Name',p.n
 function editDx(i){const p=person(),d=p.diagnoses[i]||diagnosis('',null);modal(i===undefined?'Add diagnosis':'Edit diagnosis and evidence',input('site','Primary cancer site',d.site,'text','required')+input('dxage','Age at diagnosis (if known)',d.age,'number',range)+select('tn','Triple-negative breast pathology',[['unknown','Unknown or not applicable'],['yes','Documented triple negative']],d.tripleNegative?'yes':'unknown')+select('src','Evidence source',sources.map(x=>[x,x]),d.source)+input('ref','Record reference',d.ref)+'<p class="sub">Use registry confirmation only after reviewing the record via your authorised local pathway. Enter a fictional reference here.</p>',()=>{if(!val('site'))throw Error('Enter the primary site.');if(val('src')!=='Family reported'&&!val('ref'))throw Error('Enter the supporting record reference.');if(p.age!==null&&num('dxage')!==null&&num('dxage')>p.age)throw Error('Age at diagnosis exceeds the recorded age.');const item=diagnosis(val('site'),num('dxage'),val('src'),val('ref'));item.tripleNegative=cancerSite(item.site)==='breast'&&val('tn')==='yes';delete p.historyStatus;if(i===undefined)p.diagnoses.push(item);else p.diagnoses[i]=item;save()})}
 for(const mode of ['diagram','focus','list'])act(mode+'Mode',()=>{treeMode=mode;tree();renderTestingPlan(fam())});act('addRel',()=>{const p=person();modal('Add a relative of '+p.name,select('rel','Relationship to '+esc(p.name),Object.keys(relationshipSlots).map(x=>[x,x]))+input('nm','Relative’s name','','text','required'),()=>{const f=structuredClone(fam()),base=f.people.find(q=>q.id===id),rel=val('rel');if(['mother','father'].includes(rel)&&matches(f,base,{rel}).length)throw Error('This parent is already on the pedigree. Select them to edit.');const q=addRelative(f,base,rel,val('nm'));families[fi]=f;id=q.id;tab='History';setView('person',true);save()})});
 $('families').onchange=e=>{if(e.target.value==='new'){render();modal('New fictional family',input('fn','Family name','','text','required')+input('nm','Index patient name','','text','required')+select('sex','Sex recorded at birth',[['U','Unknown'],['F','Female'],['M','Male']]),()=>{const idx=crypto.randomUUID();families.push({name:val('fn'),code:'Demo case',index:idx,people:[makePerson(idx,val('nm'),val('sex'),null)]});fi=families.length-1;id=idx;tab='History';setView('pedigree',true);save()});return}fi=Number(e.target.value);id=fam().index;tab=fam().demoId==='wynne'?'Risk & testing':'History';setView('pedigree',true);render()};
-act('intake',()=>{const p=person();modal('Enter history for '+p.name,'<p>Write one relative and diagnosis per sentence, from '+esc(p.name)+'’s perspective. Review the matches before adding them.</p><label for="narr">Family history</label><textarea id="narr" required placeholder="My maternal aunt Ruth had breast cancer at 44. My father had prostate cancer at 56."></textarea>',()=>{
- const rows=parseHistory(val('narr'));if(!rows.some(r=>r.rel))throw Error('No supported statements found. Try “My mother had breast cancer at 42.” Complex or uncertain statements need manual entry.');
- modal('Review extracted history',rows.map((r,i)=>{if(!r.rel)return '<div class="check">'+esc(r.raw)+'<br><b>Unparsed · enter manually</b></div>';let qs=matches(fam(),p,r);let def=suggestedMatch(qs,r);return '<div class="record"><b>'+esc(r.raw)+'</b><small>'+esc(r.site)+' · '+(r.age??'unknown age')+' · Family reported</small>'+select('match'+i,'Apply to',[['skip','Skip this statement'],...qs.map(q=>[q.id,q.name]),...((['mother','father'].includes(r.rel)&&qs.length)?[]:[['new','Create '+(r.name||r.rel)]])],def)+'</div>'}).join(''),()=>{
- const f=structuredClone(fam()),base=f.people.find(x=>x.id===id);let count=0;
- rows.forEach((r,i)=>{if(!r.rel)return;const target=val('match'+i);if(target==='skip')return;let q=target==='new'?addRelative(f,base,r.rel,r.name):f.people.find(x=>x.id===target);if(q.age!==null&&r.age!==null&&r.age>q.age)throw Error('Diagnosis age exceeds '+q.name+'’s age. Review the match.');if(!q.diagnoses.some(d=>d.site.toLowerCase()===r.site.toLowerCase()&&d.age===r.age))q.diagnoses.push(diagnosis(r.site,r.age));delete q.historyStatus;count++});if(!count)throw Error('Select at least one person or create a relative.');families[fi]=f;save();},'Apply selected entries');return false},'Preview matches')});
+act('intake',()=>openHistoryIntake());
 act('downloadAssessment',async()=>{
  const status=$('assessmentStatus'),button=$('downloadAssessment');
  if(flushing||pending||blocked){status.textContent='Resolve pending changes before exporting the saved assessment.';return}

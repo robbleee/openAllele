@@ -211,19 +211,16 @@ function review(f,p,context=pedigreeContext(f)){
  if(unverified.length)checks.push('Review family-reported diagnoses in '+unverified.map(q=>q.name).join(', ')+' if they influence this assessment.');
  return checks;
 }
-const relationshipSlots={mother:'F',father:'M',sister:'F',brother:'M',daughter:'F',son:'M','maternal aunt':'F','maternal uncle':'M','paternal aunt':'F','paternal uncle':'M'};
-function parseHistory(text){
- return text.split(/[.;\n]+/).map(s=>s.trim()).filter(Boolean).map(raw=>{
- const m=raw.match(/^(?:my |the patient.s )?(maternal aunt|maternal uncle|paternal aunt|paternal uncle|mother|father|sister|brother|daughter|son)(?:\s+([A-Z][a-z'-]+))?\s+(?:had|has|was diagnosed with)\s+([a-zA-Z -]+?)\s+cancer(?:\s+at(?: age)?\s+(\d{1,3}))?$/i);
- if(!m||/\b(no|not|possible|suspected|and|or|maybe|metastatic)\b/i.test(m[3])||Number(m[4])>120)return {raw};
- return {raw,rel:m[1].toLowerCase(),name:m[2]||'',site:m[3].trim().replace(/^./,c=>c.toUpperCase()),age:m[4]?Number(m[4]):null};
- });
-}
+const relationshipSlots={mother:'F',father:'M',sister:'F',brother:'M',daughter:'F',son:'M','maternal aunt':'F','maternal uncle':'M','paternal aunt':'F','paternal uncle':'M','maternal grandmother':'F','maternal grandfather':'M','paternal grandmother':'F','paternal grandfather':'M'};
 function addRelative(f,base,rel,name){
  const newP=(sex,label,parents=[])=>{const q=makePerson(crypto.randomUUID(),label,sex,null,parents);f.people.push(q);return q};
  const parent=(p,sex)=>{let q=f.people.find(x=>p.parents.includes(x.id)&&x.sex===sex);if(!q){if(p.parents.length>=2)throw Error('Review existing parents before adding this relationship.');q=newP(sex,'Unnamed '+(sex==='F'?'mother':'father'));p.parents.push(q.id)}return q};
  if(rel==='mother'||rel==='father'){const q=parent(base,relationshipSlots[rel]);if(name)q.name=name;return q}
- if(rel.includes(' ')){const [side,kind]=rel.split(' ');return addRelative(f,parent(base,side==='maternal'?'F':'M'),kind==='aunt'?'sister':'brother',name)}
+ if(rel.includes(' ')){
+  const [side,kind]=rel.split(' '),via=parent(base,side==='maternal'?'F':'M');
+  const sub={aunt:'sister',uncle:'brother',grandmother:'mother',grandfather:'father'}[kind];
+  return addRelative(f,via,sub,name);
+ }
  if(rel==='daughter'||rel==='son')return newP(relationshipSlots[rel],name||rel,[base.id]);
  if(!base.parents.length)parent(base,'F');
  return newP(relationshipSlots[rel],name||rel,[...base.parents]);
@@ -233,15 +230,16 @@ function suggestedMatch(candidates,row){
   const named=candidates.filter(q=>q.name.toLowerCase()===row.name.toLowerCase());
   return named.length===1?named[0].id:'skip';
  }
- return ['mother','father'].includes(row.rel)&&candidates.length===1?candidates[0].id:'skip';
+ return (['mother','father'].includes(row.rel)||row.rel.includes('grand'))&&candidates.length===1?candidates[0].id:'skip';
 }
 function matches(f,p,row){
  const sex=relationshipSlots[row.rel];let qs=[];
  if(['mother','father'].includes(row.rel))qs=f.people.filter(q=>p.parents.includes(q.id)&&q.sex===sex);
  else if(['son','daughter'].includes(row.rel))qs=f.people.filter(q=>q.parents.includes(p.id)&&q.sex===sex);
  else {const target=row.rel.includes(' ')?f.people.find(q=>p.parents.includes(q.id)&&q.sex===(row.rel.startsWith('maternal')?'F':'M')):p;
+ if(target&&row.rel.includes('grand'))return f.people.filter(q=>target.parents.includes(q.id)&&q.sex===sex);
  if(target)qs=f.people.filter(q=>q.id!==target.id&&q.sex===sex&&q.parents.some(x=>target.parents.includes(x)))}
  return qs;
 }
 
-if(typeof module!=='undefined')module.exports={routes,review,pedigreeContext,actionableVariant,cancerSite,examples,suggestedMatch};
+if(typeof module!=='undefined')module.exports={routes,review,pedigreeContext,actionableVariant,cancerSite,examples,suggestedMatch,matches,addRelative,relationshipSlots};
