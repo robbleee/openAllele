@@ -1,0 +1,194 @@
+[
+  {
+    "name": "Morgan family",
+    "code": "FM–014",
+    "index": "s",
+    "people": [
+      {
+        "id": "g",
+        "name": "Margaret",
+        "sex": "F",
+        "age": 78,
+        "parents": [],
+        "diagnoses": [
+          {
+            "site": "Ovarian",
+            "age": 53,
+            "source": "Family reported",
+            "ref": ""
+          }
+        ],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "h",
+        "name": "Peter",
+        "sex": "M",
+        "age": 81,
+        "parents": [],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "m",
+        "name": "Helen",
+        "sex": "F",
+        "age": 56,
+        "parents": [
+          "g",
+          "h"
+        ],
+        "diagnoses": [
+          {
+            "site": "Breast",
+            "age": 36,
+            "source": "Pathology report",
+            "ref": "DEMO-P17"
+          }
+        ],
+        "living": true,
+        "variant": "BRCA1 · fictional lab report G17",
+        "risk": null,
+        "dominant": true,
+        "ai": "AI-authored example · Helen is the affected relative with a pathology-supported breast cancer diagnosis at 36 and a germline report. Review the existing report before discussing additional testing. Clarify which relatives have already had targeted testing."
+      },
+      {
+        "id": "a",
+        "name": "Ruth",
+        "sex": "F",
+        "age": 52,
+        "parents": [
+          "g",
+          "h"
+        ],
+        "diagnoses": [
+          {
+            "site": "Breast",
+            "age": 44,
+            "source": "Family reported",
+            "ref": ""
+          }
+        ],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "f",
+        "name": "David",
+        "sex": "M",
+        "age": 58,
+        "parents": [],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "s",
+        "name": "Sophie",
+        "sex": "F",
+        "age": 32,
+        "parents": [
+          "m",
+          "f"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": 24,
+        "ai": "AI-authored example · Sophie is attending without a recorded cancer diagnosis. Her mother Helen has a documented fictional BRCA1 result. Check the laboratory report and establish what Sophie understands about targeted predictive testing. Margaret’s ovarian and Ruth’s breast diagnoses are family-reported."
+      },
+      {
+        "id": "b",
+        "name": "Daniel",
+        "sex": "M",
+        "age": 29,
+        "parents": [
+          "m",
+          "f"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null
+      }
+    ]
+  },
+  {
+    "name": "Evans family",
+    "code": "FM–028",
+    "index": "e",
+    "people": [
+      {
+        "id": "l",
+        "name": "Lucy",
+        "sex": "F",
+        "age": 68,
+        "parents": [],
+        "diagnoses": [
+          {
+            "site": "Endometrial",
+            "age": 48,
+            "source": "Family reported",
+            "ref": ""
+          }
+        ],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "t",
+        "name": "Thomas",
+        "sex": "M",
+        "age": 70,
+        "parents": [],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "e",
+        "name": "Eleanor",
+        "sex": "F",
+        "age": 39,
+        "parents": [
+          "l",
+          "t"
+        ],
+        "diagnoses": [
+          {
+            "site": "Colorectal",
+            "age": 37,
+            "source": "Pathology report",
+            "ref": "DEMO-P28"
+          }
+        ],
+        "living": true,
+        "variant": "",
+        "risk": null,
+        "ai": "AI-authored example · Eleanor has pathology evidence of colorectal cancer at 37. Ask whether tumour MMR or MSI testing has been completed, and obtain the result. Her mother’s reported endometrial cancer makes the primary site and age worth clarifying."
+      },
+      {
+        "id": "j",
+        "name": "James",
+        "sex": "M",
+        "age": 43,
+        "parents": [
+          "l",
+          "t"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null
+      }
+    ]
+  }
+]
