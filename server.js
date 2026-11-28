@@ -6,7 +6,7 @@ const {connect}=require('./db/connect');
 const db=process.env.DATABASE_URL?connect():null;
 const args=process.argv.slice(2);
 const port=Number(process.env.PORT||args[args.indexOf('--port')+1])||3000;
-const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']]]);
+const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
 const complexDemo=require('./db/seed.json').find(f=>f.demoId==='griffiths');
 const json=(res,status,obj)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(obj));
 async function workspace(req,res){

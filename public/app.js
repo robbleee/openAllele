@@ -137,7 +137,7 @@ function tree(){
  canvas.scrollLeft=previousOffset??Math.max(0,pos[id][0]-cardWidth/2);
 }
 function render(){
- const f=fam(),p=person();$('memberPick').innerHTML=opts(f.people.map(q=>[q.id,q.name]),id);$('familyTitle').textContent=f.name;$('families').innerHTML=opts([...families.map((v,i)=>[String(i),v.name]),['new','New fictional family…']],String(fi));
+ const f=fam(),p=person();$('whatIf').disabled=!f.people.some(q=>q.variant||q.diagnoses.length);$('memberPick').innerHTML=opts(f.people.map(q=>[q.id,q.name]),id);$('familyTitle').textContent=f.name;$('families').innerHTML=opts([...families.map((v,i)=>[String(i),v.name]),['new','New fictional family…']],String(fi));
  $('meta').textContent=f.code+'  /  '+f.people.length+' family members  /  Index patient: '+f.people.find(q=>q.id===f.index).name;
  tree();const pending=f.people.flatMap(q=>q.diagnoses.filter(d=>d.source==='Family reported').map(d=>[q,d]));
  $('reviewCount').textContent=pending.length+' family-reported';$('queue').innerHTML=pending.map(([q,d])=>'<button class="list" data-id="'+esc(q.id)+'"><span><b>'+esc(q.name)+'</b> · '+esc(d.site)+' cancer'+(d.age!==null?' at '+d.age:'')+'</span><span class="badge rust">Review source</span></button>').join('')||'<p class="pad">No family-reported diagnoses awaiting review.</p>';$('queue').innerHTML+='<details class="pad"><summary>Testing review for all '+f.people.length+' relatives</summary>'+f.people.map(q=>'<button class="list" data-id="'+esc(q.id)+'" data-area="Risk &amp; testing"><b>'+esc(q.name)+'</b><span>'+esc(routes(f,q).map(r=>r.code).join(' · '))+'</span></button>').join('')+'</details>';bindSelectors($('queue'));
