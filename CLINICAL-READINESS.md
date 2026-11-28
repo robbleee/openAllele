@@ -28,3 +28,9 @@ Run `npm test`. Set `KINFIELD_TEST_DATABASE_URL` to a disposable PostgreSQL data
 - [NHS England National Genomic Test Directory](https://www.england.nhs.uk/genomics/the-national-genomic-test-directory/)
 - [NHS England clinical safety assurance](https://www.england.nhs.uk/long-read/digital-clinical-safety-assurance/)
 - [MHRA guidance on bringing software as a medical device to market](https://www.gov.uk/government/publications/guidance-on-bringing-software-as-a-medical-device-to-market)
+
+### Carrier probabilities
+
+The demo computes at-conception transmission priors through documented biological descent for a reviewed heterozygous autosomal dominant finding. It does not use diagnoses to adjust those priors. The person view also accepts a reviewed CanRisk JSON output matching the displayed family and target IDs. An import is an operator-supplied result. Identifiers and numerical consistency are checked, while model provenance and concordance with the current source pedigree require operator review. Edits in the pedigree editor clear all imported results for that family.
+
+To enable on-demand computation in a private installation, provision an authorised Cambridge BWS installation with its model binaries on loopback. Set KINFIELD_BWS_URL to its complete BOADICEA endpoint and KINFIELD_BWS_TOKEN to its server-side credential. The person view then accepts a reviewed CanRisk pedigree file with a single matching target. The adapter currently uses UK incidence rates and UK mutation frequencies. It does not infer missing model inputs from free text. Before clinical use, benchmark the complete workflow against licensed reference cases and validate the intended population, workflow and security controls.

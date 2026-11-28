@@ -37,7 +37,9 @@ function selectInitialFamily(){
  if(!families.some(f=>f.demoId==='griffiths'))families.push(griffithsFamily());
  const requested=new URLSearchParams(location.search).get('family');
  if(requested)fi=Math.max(0,families.findIndex(f=>f.demoId===requested));
- id=families[fi].index;
+ const params=new URLSearchParams(location.search);
+ id=families[fi].people.find(member=>member.id===params.get('person'))?.id||families[fi].index;
+ if(params.get('tab')==='risk'){tab='Risk & testing';setView('person')}
 }
 async function start(){
  if(!serverBacked){selectInitialFamily();render();return}
@@ -52,7 +54,7 @@ async function start(){
   render();
  }catch{$('notice').textContent='Could not load the database. Reload the page to retry.'}
 }
-function save(invalidate=true){if(invalidate)for(const q of fam().people){q.risk=null;delete q.riskRef;delete q.ai}if(serverBacked){pending=structuredClone(families);void flush();render();return}try{localStorage.setItem('kinfield-v1',JSON.stringify(families))}catch{$('notice').textContent='Browser storage unavailable. Changes last for this session.'}render()}
+function save(invalidate=true){if(invalidate)for(const q of fam().people){q.risk=null;delete q.riskRef;delete q.ai;delete q.carrierReport}if(serverBacked){pending=structuredClone(families);void flush();render();return}try{localStorage.setItem('kinfield-v1',JSON.stringify(families))}catch{$('notice').textContent='Browser storage unavailable. Changes last for this session.'}render()}
 const phone=matchMedia('(max-width:700px)');
 function setView(view,move=false){
  document.body.dataset.view=view;
@@ -159,7 +161,8 @@ function render(){
    Object.assign(p,{variant:finding,variantClass:classification,labRef:reference,familialKey:val('familialKey'),dominant:!!finding&&val('inherit')==='ad'});save()}));
  }else if(tab==='Risk & testing'){
  const hasRisk=p.risk!==null&&p.risk!==undefined;
- $('panel').innerHTML='<h2>Cancer risk</h2><div class="record">'+(hasRisk?'<b>'+p.risk+'% · '+riskBand(p.risk)+'</b><p>Breast cancer lifetime risk from age 20.</p><small>'+esc(p.riskRef||'Fictional example estimate')+' · NICE CG164</small>':'<p>No validated numerical estimate recorded.</p>')+'</div>'+((p.sex==='F'&&!p.diagnoses.length&&p.living)?'<button id="riskInput" class="navlink">Enter reference breast risk</button>':'')+f.people.filter(q=>!p.variant&&p.parents.includes(q.id)&&actionableVariant(q)&&q.dominant).map(q=>'<div class="record"><b>Familial variant transmission · 1 in 2</b><p>At conception, each biological child of '+esc(q.name)+' has a 50% chance of inheriting that parent’s documented heterozygous autosomal dominant variant. This is an inheritance probability. Cancer incidence requires a separate model.</p></div>').join('')+'<h3>Testing indications</h3>'+routes(f,p).map(r=>'<div class="record"><b>'+esc(r.code)+'</b><p>'+esc(r.reason)+'</p></div>').join('')+'<details><summary>Coverage and guidance</summary><p>Native review supports selected NHS England indications. Any cancer site can be recorded. Absolute cancer risks and carrier probabilities need a validated model. The breast band uses lifetime risk from age 20 only.</p><a target="_blank" rel="noreferrer" href="'+nice+'">NICE CG164</a> · <a target="_blank" rel="noreferrer" href="'+nhs+'">NHS England v9.2</a></details>';
+ $('panel').innerHTML=carrierPanel(f,p)+'<h2>Cancer risk</h2><div class="record">'+(hasRisk?'<b>'+p.risk+'% · '+riskBand(p.risk)+'</b><p>Breast cancer lifetime risk from age 20.</p><small>'+esc(p.riskRef||'Fictional example estimate')+' · NICE CG164</small>':'<p>No validated numerical estimate recorded.</p>')+'</div>'+((p.sex==='F'&&!p.diagnoses.length&&p.living)?'<button id="riskInput" class="navlink">Enter reference breast risk</button>':'')+'<h3>Testing indications</h3>'+routes(f,p).map(r=>'<div class="record"><b>'+esc(r.code)+'</b><p>'+esc(r.reason)+'</p></div>').join('')+'<details><summary>Coverage and guidance</summary><p>Native review supports selected NHS England indications. Any cancer site can be recorded. Absolute cancer risks and carrier probabilities need a validated model. The breast band uses lifetime risk from age 20 only.</p><a target="_blank" rel="noreferrer" href="'+nice+'">NICE CG164</a> · <a target="_blank" rel="noreferrer" href="'+nhs+'">NHS England v9.2</a></details>';
+ act('carrierInput',()=>openCarrierInput(f,p));
  act('riskInput',()=>modal('Reference breast risk','<p>Use a fictional reference estimate for lifetime breast risk from age 20. Changes to the family history clear it.</p>'+input('pct','Lifetime risk (%)',p.risk,'number','min="0" max="100" step="any" required')+input('ref','Assessment source and date',p.riskRef||'','text','required'),()=>{p.risk=num('pct');p.riskRef=val('ref');save(false)}));
  }else{
  $('panel').innerHTML='<h2>Consultation review</h2><small>Native rules · updates with the pedigree</small>'+review(f,p).map(t=>'<p class="check">'+esc(t)+'</p>').join('')+'<h3>Draft consultation note</h3><p>'+esc(p.name)+' has '+(p.diagnoses.length?esc(p.diagnoses.map(d=>d.site.toLowerCase()+' cancer ('+d.source.toLowerCase()+')').join(' and ')):'no personal cancer diagnosis recorded')+'. '+esc(routes(f,p).map(r=>r.code).join('; '))+'. Counsellor review pending.</p><div class="actions"><button id="aiButton">AI wording review</button></div><p id="aiText" aria-live="polite">'+esc(p.ai||'')+'</p>';act('aiButton',async()=>{const out=$('aiText'),btn=$('aiButton');btn.disabled=true;out.textContent='Checking AI review availability…';try{if(!globalThis.LanguageModel||await LanguageModel.availability()!=='available')throw Error();
@@ -204,3 +207,44 @@ window.addEventListener('resize',()=>{
  if(layoutWidth!==window.innerWidth){layoutWidth=window.innerWidth;tree()}
 });
 start();
+
+function displayPercent(value){
+ if(value>0&&value<0.01)return '&lt;0.01%';
+ if(value<100&&value>99.99)return '&gt;99.99%';
+ return Number(value.toFixed(2))+'%';
+}
+function carrierPanel(f,p){
+ const inheritance=familialTransmission(f,p).map(r=>{
+  let title,detail;
+  if(r.status==='prior'){
+   title=displayPercent(r.percent)+' · familial variant inheritance';
+   detail=r.path.map(key=>esc(f.people.find(q=>q.id===key).name)).join(' → ')+'. At-conception estimate along this line, assuming one heterozygous carrier ancestor. Age, cancers and other relatives’ test results can change a personal carrier estimate.';
+  }else if(r.status==='documented'){title='Carrier documented';detail='Positive germline laboratory finding.'}
+  else if(r.status==='complex'){title='Multiple inheritance paths';detail='This family structure needs a model-based assessment.'}
+  else {title=r.status==='negative'?'Targeted negative documented':'Transmission interrupted';detail='A laboratory result excludes the identified familial variant on this line.'}
+  return '<div class="record"><b>'+title+'</b><p>'+detail+'</p><small>'+esc(r.variant)+' · '+esc(r.reference)+'</small></div>';
+ }).join('');
+ let model='<p>No gene-specific model result recorded for '+esc(p.name)+'.</p>';
+ if(p.carrierReport){
+  const s=carrierSummary(p.carrierReport);
+  model='<div class="record"><b>'+displayPercent(s.anyPercent)+' · any gene in this model</b><dl class="carrier-genes">'+s.genes.map(row=>'<div><dt>'+esc(row.gene)+'</dt><dd>'+displayPercent(row.percent)+'</dd></div>').join('')+'</dl><small>'+esc(s.version)+' · '+esc(s.timestamp)+'</small>'+s.warnings.map(w=>'<p>Model warning · '+esc(w)+'</p>').join('')+'</div>';
+ }
+ return '<h2>Carrier probability</h2>'+inheritance+'<h3>CanRisk gene probabilities</h3>'+model+'<button class="navlink" id="carrierInput">Add CanRisk result</button>';
+}
+function openCarrierInput(f,p){
+ const enabled=!!document.querySelector('[data-carrier-engine]');
+ modal('CanRisk result for '+p.name,'<p>Use a fictional case calculated with the current pedigree. The family ID must be <b>'+esc(carrierFamilyId(f))+'</b> and the target ID <b>'+esc(p.id)+'</b>. Editing the pedigree clears saved model results.</p><label for="modelJson">Paste the CanRisk web-service JSON result</label><textarea id="modelJson" rows="6"></textarea>'+(enabled?'<label for="modelFile">Or calculate from a reviewed CanRisk pedigree file (UK model settings)</label><input type="file" id="modelFile"><button type="button" id="runCarrier">Calculate gene probabilities</button>':''),()=>{
+  let report;try{report=JSON.parse(val('modelJson'))}catch{throw Error('Paste a valid CanRisk JSON result.')}
+  p.carrierReport=parseCarrierReport(report,f,p);save(false);
+ },'Save result');
+ act('runCarrier',async()=>{
+  const file=$('modelFile').files[0],btn=$('runCarrier'),field=$('modelJson'),error=$('error');
+  if(!file||file.size>95000){error.textContent='Choose a CanRisk file under 95 kB.';return}
+  btn.disabled=true;error.textContent='Calculating…';
+  try{
+   const res=await fetch('/api/carrier',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:await file.text(),family:carrierFamilyId(f),person:p.id})});
+   const data=await res.json();if(!res.ok)throw Error(data.error||'Calculation unavailable.');
+   field.value=JSON.stringify(data);error.textContent='Calculation complete. Save the result to this record.';
+  }catch(err){error.textContent=err.message}finally{btn.disabled=false}
+ });
+}

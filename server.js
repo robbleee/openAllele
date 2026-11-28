@@ -8,7 +8,8 @@ const {connect}=require('./db/connect');
 const db=(process.env.DATABASE_URL||process.env.DYNO)?connect():null;
 const args=process.argv.slice(2);
 const port=Number(process.env.PORT||args[args.indexOf('--port')+1])||3000;
-const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
+const {engineUrl,calculateCarrier}=require('./lib/carrier-engine');
+const assets=new Map([['/carrier.js',['carrier.js','text/javascript']],['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
 const complexDemo=require('./db/seed.json').find(f=>f.demoId==='griffiths');
 const json=(res,status,obj)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(obj));
 async function workspace(req,res,url){
@@ -66,9 +67,11 @@ http.createServer(async(req,res)=>{
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'");
   const url=new URL(req.url,'http://localhost');
   if(['/api/workspace','/api/assessment'].includes(url.pathname))return await workspace(req,res,url);
+  if(url.pathname==='/api/carrier')return await calculateCarrier(req,res,json);
   const asset=assets.get(url.pathname);
   if(!asset||!['GET','HEAD'].includes(req.method)){res.writeHead(404).end();return}
   let data=fs.readFileSync(path.join(__dirname,'public',asset[0]));
+  if(url.pathname==='/'&&engineUrl())data=data.toString().replace('<main>','<main data-carrier-engine>');
   if(url.pathname==='/'&&db)data=data.toString().replace('<html lang="en-GB">','<html lang="en-GB" data-storage="postgres">');
   res.writeHead(200,{'Content-Type':asset[1]+'; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
   res.end(req.method==='HEAD'?undefined:data);
