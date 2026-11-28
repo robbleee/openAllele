@@ -159,7 +159,7 @@ const indicationBySite={
  'sarcoma':'R457 · sarcoma','gist':'R363 · inherited GIST predisposition'
 };
 function routes(f,p,context=pedigreeContext(f)){
- const hits=[];const push=(code,reason)=>hits.push({code,reason});
+ const hits=[];const push=(code,reason,diagnosticCandidate=false)=>hits.push(diagnosticCandidate?{code,reason,diagnosticCandidate}: {code,reason});
  if(!p.living){push('Specialist review','Review stored material and available living affected relatives.');return hits}
  const carriers=context.carriers.filter(q=>q.id!==p.id&&context.possibleTransmission(p,q));
  if(!p.diagnoses.length&&carriers.length&&!actionableVariant(p)){
@@ -173,21 +173,21 @@ function routes(f,p,context=pedigreeContext(f)){
  if(site==='breast'){
  const earlyRelatives=f.people.filter(q=>q.id!==p.id&&firstDegree(f,p,q)&&q.diagnoses.some(x=>cancerSite(x.site)==='breast'&&x.age!==null&&x.age<45));
  const clues=[age!==null&&age<40&&'breast cancer before 40',age!==null&&age<60&&d.tripleNegative===true&&d.source!=='Family reported'&&d.ref&&'triple-negative breast cancer before 60',p.sex==='M'&&'male breast cancer',age!==null&&age<45&&earlyRelatives.length>0&&('first-degree relative(s) diagnosed before 45: '+earlyRelatives.map(q=>q.name+' ['+q.diagnoses.filter(x=>cancerSite(x.site)==='breast'&&x.age!==null&&x.age<45).map(x=>x.source+(x.ref?' '+x.ref:'')).join(', ')+']').join(', '))].filter(Boolean);
- push('R208 · diagnostic review',clues.length?'Criterion indicated by '+clues.join(' and ')+'. Source: '+d.source+(d.ref?' ('+d.ref+')':'')+'. Verify diagnoses and other directory requirements.':'Review pathology, bilateral disease, age, ancestry and family history against R208. Eligibility unresolved.');
+ push('R208 · diagnostic review',clues.length?'Criterion indicated by '+clues.join(' and ')+'. Source: '+d.source+(d.ref?' ('+d.ref+')':'')+'. Verify diagnoses and other directory requirements.':'Review pathology, bilateral disease, age, ancestry and family history against R208. Eligibility unresolved.',clues.length>0);
  }else if(['ovarian','high grade ovarian','high-grade ovarian'].includes(site))push('R207 / R208 · diagnostic review','Confirm histology, grade and the breast cancer history before choosing an indication.');
  else if(/^(colorectal|colon|rectal|endometrial|small bowel)$/.test(site)){
- if(age!==null&&age<40)push('R211 · diagnostic review','Diagnosis before 40. Check the indication and tumour work-up with the genomic laboratory.');
+ if(age!==null&&age<40)push('R211 · diagnostic review','Diagnosis before 40. Check the indication and tumour work-up with the genomic laboratory.',true);
  if(site!=='small bowel'&&p.parents.length===2){
   const siblings=f.people.filter(q=>q.id!==p.id&&q.parents.length===2&&p.parents.every(k=>q.parents.includes(k)));
   const affected=siblings.filter(q=>q.diagnoses.some(x=>['colorectal','endometrial'].includes(cancerSite(x.site))));
   const early=affected.some(q=>q.diagnoses.some(x=>['colorectal','endometrial'].includes(cancerSite(x.site))&&x.age!==null&&x.age<50));
-  if(affected.length>=2&&early)push('R211 · diagnostic review','Colorectal or endometrial cancer in the proband and at least two siblings ('+affected.map(q=>q.name).join(', ')+'), with a diagnosis before 50. Verify the documented sites, ages and relationships.');
+  if(affected.length>=2&&early)push('R211 · diagnostic review','Colorectal or endometrial cancer in the proband and at least two siblings ('+affected.map(q=>q.name).join(', ')+'), with a diagnosis before 50. Verify the documented sites, ages and relationships.',true);
  }
  if(site!=='small bowel')push('R210 · Lynch review','Retrieve tumour MMR immunohistochemistry or MSI results and indicated follow-up before assessing germline eligibility.');
  }else if(/^(prostate|pancreatic)$/.test(site)){
  const clues=site==='pancreatic'?pancreaticClues(f,p,d):age!==null&&age<50?['diagnosis before 50']:[];
  push(site==='prostate'?'R430 · inherited prostate cancer':'R367 · inherited pancreatic cancer',
-  clues.length?'Criterion indicated by '+clues.join(' and ')+'. Diagnosis source: '+d.source+'. Verify the evidence before testing.':'Check the full directory criteria and missing personal or family details. Eligibility unresolved.');
+  clues.length?'Criterion indicated by '+clues.join(' and ')+'. Diagnosis source: '+d.source+'. Verify the evidence before testing.':'Check the full directory criteria and missing personal or family details. Eligibility unresolved.',clues.length>0);
  const associated=site==='prostate'?['breast','high grade ovarian','high-grade ovarian','pancreatic']:['breast','high grade ovarian','high-grade ovarian','prostate'];
  const relevant=f.people.filter(q=>q.id!==p.id&&context.related(p,q)&&q.diagnoses.some(x=>associated.includes(cancerSite(x.site))));
  if(relevant.length)push('R208 · overlapping indication','Relevant family history in '+relevant.map(q=>q.name).join(', ')+'. Check histology and the required carrier probability or Manchester score.');
