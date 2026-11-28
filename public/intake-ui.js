@@ -1,8 +1,8 @@
 'use strict';
 function openHistoryIntake(note='',family=fam(),base=person(),onCreate=null){
  modal('Family history for '+base.name,'<p>Describe the family from '+esc(base.name)+'’s perspective. Include the side of the family and age at diagnosis when known.</p><label for="narr">Fictional family history</label><textarea id="narr" required maxlength="12000" placeholder="Mum had breast cancer at 42 and ovarian cancer at 58. Maternal grandfather: prostate cancer at 65."></textarea><button type="button" id="exampleNote">Use example note</button>',()=>{
-  const text=val('narr');reviewHistoryIntake(family,base,text,parseHistory(text),onCreate);return false;
- },'Preview pedigree changes');
+  const text=val('narr');buildFromHistory(family,base,text,onCreate);
+ },'Build from note');
  $('narr').value=note;act('exampleNote',()=>{if(!$('narr').value.trim())$('narr').value='Mum had breast cancer at 42 and ovarian cancer at 58. Maternal grandfather: prostate cancer at 65. My sister is unaffected. Uncle possibly had bowel cancer.';else $('error').textContent='Clear the note before loading the example.'});
 }
 function reviewHistoryIntake(family,base,text,rows,onCreate=null){
@@ -57,4 +57,71 @@ function reviewHistoryIntake(family,base,text,rows,onCreate=null){
    finally{btn.disabled=false}
   });
  });
+}
+
+function buildFromHistory(f,base,note,onCreate){
+ const result=draftHistory(f,base.id,note,{matches,addRelative,relationshipSlots,parseHistory});
+ if(result.unchanged){$('notice').textContent='This source note is already on this tree.';return}
+ if(onCreate)onCreate(result.family);
+ else {families[fi]=result.family;setView('pedigree',true);save()}
+}
+function renderDraftReview(f){
+ const box=$('draftReview'),drafts=f.historyDrafts||[];
+ box.hidden=!drafts.length;if(!drafts.length)return;
+ const total=drafts.reduce((n,d)=>n+d.pending.length,0);
+ box.innerHTML='<strong>From your family history</strong><p>'+f.people.length+' people on the tree · '+(total?total+' source '+(total===1?'detail':'details')+' to review':'Source history saved')+'</p><button id="showDraftSources">Review source notes</button>';
+ act('showDraftSources',()=>showDraftSources(f));
+}
+function showDraftSources(f){
+ const drafts=f.historyDrafts;
+ modal('Source notes',drafts.map((d,i)=>'<section class="record"><details><summary>Original note · '+esc(f.people.find(p=>p.id===d.base)?.name)+'</summary><p class="source-excerpt">'+esc(d.text)+'</p></details>'+d.pending.map((x,j)=>{
+  const person=f.people.find(q=>q.id===x.person);
+  return '<article class="record"><strong>'+esc(x.reason)+'</strong><p>'+esc(x.raw)+'</p>'+(person?'<button type="button" data-person="'+esc(person.id)+'">Open '+esc(person.name)+'</button> ':'')+'<button type="button" data-interpret="'+i+'-'+j+'">Interpret detail</button> <button type="button" data-resolve="'+i+'-'+j+'">Mark reviewed</button></article>';
+ }).join('')+'</section>').join(''),()=>{},'Done');
+ function remove(d,j){d.pending.splice(j,1);save(false)}
+ for(const b of $('fields').querySelectorAll('[data-person]'))b.onclick=()=>{$('dlg').close();showPerson(b.dataset.person,'History')};
+ for(const b of $('fields').querySelectorAll('[data-resolve]'))b.onclick=()=>{const [i,j]=b.dataset.resolve.split('-').map(Number);remove(drafts[i],j);showDraftSources(f)};
+ for(const b of $('fields').querySelectorAll('[data-interpret]'))b.onclick=()=>{
+  const [i,j]=b.dataset.interpret.split('-').map(Number),d=drafts[i],detail=d.pending[j];
+  const base=f.people.find(p=>p.id===(detail.person||d.base));
+  const rows=detail.person?[{raw:detail.raw,group:0,rel:'self',name:base.name,kind:'diagnosis',site:'',age:null}]:[{raw:detail.raw,group:0}];
+  reviewHistoryIntake(f,base,detail.raw,rows,updated=>{updated.historyDrafts[i].pending.splice(j,1);families[fi]=updated;save()});
+ };
+}
+function editDraftLinks(f,p){
+ const descendants=new Set([p.id]);
+ let size=0;
+ while(size!==descendants.size){size=descendants.size;for(const q of f.people)if(q.parents.some(id=>descendants.has(id)))descendants.add(q.id)}
+ const options=[['','Unspecified'],...f.people.filter(q=>!descendants.has(q.id)).map(q=>[q.id,q.name])];
+ modal('Biological parents of '+p.name,select('parentOne','First parent',options,p.parents[0]||'')+select('parentTwo','Second parent',options,p.parents[1]||''),()=>{
+  const ids=[val('parentOne'),val('parentTwo')].filter(Boolean);
+  if(new Set(ids).size!==ids.length)throw Error('Choose two different parents.');
+  p.parents=ids;if(ids.length){delete p.draftRelation;delete p.draftAnchor}save();
+ });
+}
+function placeDraftRelative(f,p){
+ modal('Place '+p.name,select('draftSide','Which side of the family?',[['','Choose a side'],['maternal','Maternal'],['paternal','Paternal']],''),
+ ()=>{
+  const side=val('draftSide');if(!side)throw Error('Choose a side.');
+  const next=structuredClone(f),member=next.people.find(q=>q.id===p.id),anchor=next.people.find(q=>q.id===p.draftAnchor);
+  if(!anchor)throw Error('Choose biological parents in the person editor.');
+  const rel=side+' '+p.draftRelation;
+  if(rel.includes('grand')&&matches(next,anchor,{rel}).length)throw Error('This grandparent position is occupied. Review the existing parent links.');
+  if(member.parents.length||next.people.some(q=>q.parents.includes(member.id)))throw Error('This person already has biological links. Use Edit biological parents to review them.');
+  const placed=addRelative(next,anchor,rel,member.name);
+  member.parents=placed.parents;
+  for(const q of next.people)q.parents=q.parents.map(id=>id===placed.id?member.id:id);
+  next.people=next.people.filter(q=>q.id!==placed.id);
+  delete member.draftRelation;delete member.draftAnchor;
+  for(const d of next.historyDrafts)d.pending=d.pending.filter(x=>x.person!==member.id||x.reason!=='Place this relative on the correct branch');
+  families[fi]=next;save();
+ },'Place relative');
+}
+function removeDraftPerson(f,p){
+ modal('Remove '+p.name+'?','<p>This removes the person, their diagnoses and notes, and unlinks them from their children. The original source history is retained.</p>',()=>{
+  f.people=f.people.filter(q=>q.id!==p.id);
+  for(const q of f.people){q.parents=q.parents.filter(k=>k!==p.id);if(q.draftAnchor===p.id){delete q.draftAnchor}}
+  for(const d of f.historyDrafts){if(d.base===p.id)d.base=f.index;for(const item of d.pending)if(item.person===p.id)delete item.person}
+  id=f.index;tab='History';save();
+ },'Remove person');
 }

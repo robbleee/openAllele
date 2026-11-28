@@ -47,7 +47,7 @@ function createTree(){
  modal('Create a family tree',input('fn','Tree name','','text','maxlength="240" required placeholder="e.g. Harper family"')+
  input('nm','Index patient name','','text','maxlength="240" required placeholder="Who is the history about?"')+
  select('sex','Sex recorded at birth',[['U','Unknown'],['F','Female'],['M','Male']],'U')+
- '<fieldset class="creation-method"><legend>How would you like to start?</legend><label><input type="radio" name="buildMode" value="manual" checked><span><b>Build by hand</b><small>Add relatives and diagnoses on the pedigree.</small></span></label><label><input type="radio" name="buildMode" value="text"><span><b>From a family history</b><small>Write or paste a note, then review the proposed relatives.</small></span></label></fieldset><div id="newNarrative" hidden><label for="initialNote">Family history</label><textarea maxlength="12000" id="initialNote" placeholder="Mum had breast cancer at 42. My maternal grandfather had prostate cancer at 65."></textarea></div>',()=>{
+ '<fieldset class="creation-method"><legend>How would you like to start?</legend><label><input type="radio" name="buildMode" value="manual" checked><span><b>Build by hand</b><small>Add relatives and diagnoses on the pedigree.</small></span></label><label><input type="radio" name="buildMode" value="text"><span><b>From a family history</b><small>Paste a note to build a draft you can adjust on the tree.</small></span></label></fieldset><div id="newNarrative" hidden><label for="initialNote">Family history</label><textarea maxlength="12000" id="initialNote" placeholder="Mum had breast cancer at 42. My maternal grandfather had prostate cancer at 65."></textarea></div>',()=>{
   if(!val('fn')||!val('nm'))throw Error('Enter the tree name and index patient.');
   if(families.length>=100)throw Error('This workspace already contains 100 trees.');
   const key=crypto.randomUUID(),base=makePerson(key,val('nm'),val('sex'),null);
@@ -55,12 +55,12 @@ function createTree(){
   const fromText=document.querySelector('input[name="buildMode"]:checked').value==='text';
   function commit(f){families.push(f);fi=families.length-1;id=key;tab='History';showingTrees=false;setView('pedigree',true);save(false)}
   if(fromText){
-   const note=val('initialNote');reviewHistoryIntake(family,base,note,parseHistory(note),commit);return false;
+   const note=val('initialNote');buildFromHistory(family,base,note,commit);return;
   }
   commit(family);
  },'Create tree');
  for(const radio of document.querySelectorAll('input[name="buildMode"]'))radio.onchange=()=>{
-  const narrative=radio.value==='text';$('newNarrative').hidden=!narrative;$('initialNote').required=narrative;$('commit').textContent=narrative?'Preview relatives':'Create tree';
+  const narrative=radio.value==='text';$('newNarrative').hidden=!narrative;$('initialNote').required=narrative;$('commit').textContent=narrative?'Build draft tree':'Create tree';
  };
 }
 function noteList(owner){

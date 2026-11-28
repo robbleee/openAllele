@@ -34,3 +34,35 @@ test('LLM suggestions validate evidence and always dispose the model session',as
  for(const change of [{age:99},{site:'ovarian'},{name:'Helen'},{rel:'other'}])assert.equal(await modelHistory(raw,fake({...valid,...change})),null);
  assert.equal(closed,5);
 });
+
+const {draftHistory}=require('../public/history-draft');
+const draft=(f,note)=>draftHistory(f,'p',note,{...api,parseHistory}).family;
+test('conversational intake builds relationships, captures explicit cancer, keeps rough ages and possible cancer in source',()=>{
+ const f=draft(family(),'As far as I know, my mum Jane had breast cancer in her early 40s. Dad John may have had bowel cancer. My maternal aunt Lynn was diagnosed with ovarian cancer at 52.');
+ const mum=f.people.find(p=>p.name==='Jane'),dad=f.people.find(p=>p.name==='John'),aunt=f.people.find(p=>p.name==='Lynn');
+ assert.equal(mum.diagnoses[0].age,null);assert.equal(mum.diagnoses[0].site,'Breast');assert.equal(dad.diagnoses.length,0);assert.equal(aunt.diagnoses[0].age,52);
+ assert(f.people[0].parents.includes(mum.id)&&f.people[0].parents.includes(dad.id));assert(mum.parents.some(id=>aunt.parents.includes(id)));assert.equal(validateFamilies([f]),null);
+ assert(f.historyDrafts[0].pending.some(x=>x.person===dad.id));assert.deepEqual(draft(f,f.historyDrafts[0].text),f);
+});
+test('shorthand, counts and unplaced relatives survive a single draft',()=>{
+ const f=draft(family(),'I have two sisters and a brother. MGM: ovarian ca @56. Aunt Ruth had melanoma. Dad died of prostate cancer at 78.');
+ assert.equal(f.people.filter(q=>q.name==='sister').length,2);assert.equal(f.people.filter(q=>q.name==='brother').length,1);
+ const aunt=f.people.find(q=>q.name==='Ruth');assert.equal(aunt.draftRelation,'aunt');assert.deepEqual(aunt.parents,[]);
+ const dad=f.people.find(q=>f.people[0].parents.includes(q.id)&&q.sex==='M');assert.equal(dad.living,false);assert.equal(dad.diagnoses[0].age,null);
+ assert(f.people.some(p=>p.diagnoses.some(d=>d.site==='Ovarian'&&d.age===56)));assert.equal(validateFamilies([f]),null);
+});
+test('a note without a resolvable relationship still produces a saved draft',()=>{
+ const original=family(),text='Several cancers reported on one side; details unavailable.';
+ const f=draft(original,text);assert.equal(f.people.length,1);assert.equal(f.historyDrafts[0].text,text);assert(f.historyDrafts[0].pending.length);assert.equal(original.historyDrafts,undefined);
+});
+test('family references follow an explicit possessor, and negated relatives do not become people',()=>{
+ const f=draft(family(),"My mum Jane had breast cancer at 42. Her sister Ruth had ovarian cancer at 51. There is no brother. I have two daughters.");
+ const mother=f.people.find(p=>p.name==='Jane'),aunt=f.people.find(p=>p.name==='Ruth');
+ assert(mother.parents.some(x=>aunt.parents.includes(x)));assert(!f.people.some(p=>p.name==='brother'));
+ assert.equal(f.people.filter(p=>p.name==='daughter').length,2);
+});
+test('one uncertain diagnosis does not discard an explicit separate primary',()=>{
+ const f=draft(family(),'My mother had breast cancer at 42 and possibly ovarian cancer.');
+ const p=f.people.find(q=>f.people[0].parents.includes(q.id));
+ assert.deepEqual(p.diagnoses.map(d=>[d.site,d.age]),[['Breast',42]]);assert(f.historyDrafts[0].pending.length);
+});
