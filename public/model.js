@@ -14,7 +14,51 @@ function examples(){
  makePerson('l','Lucy','F',68,[],[diagnosis('Endometrial',48)]),
  makePerson('t','Thomas','M',70),
  makePerson('e','Eleanor','F',39,['l','t'],[diagnosis('Colorectal',37,'Pathology report','DEMO-P28')]),
- makePerson('j','James','M',43,['l','t'])]}];
+ makePerson('j','James','M',43,['l','t'])]},
+ griffithsFamily()];
+}
+function griffithsFamily(){
+ const reported=(site,age)=>diagnosis(site,age);
+ const registry=(site,age,ref)=>diagnosis(site,age,'Registry record','DEMO-GR-'+ref);
+ const pathology=(site,age,ref)=>diagnosis(site,age,'Pathology report','DEMO-GP-'+ref);
+ return {demoId:'griffiths',name:'Griffiths family',code:'FM–041',index:'carys',people:[
+  makePerson('mabli','Mabli','F',83,[],[registry('Breast',46,'01'),pathology('Ovarian',65,'02')],{living:false}),
+  makePerson('emrys','Emrys','M',89,[],[reported('Prostate',78)]),
+  makePerson('irene','Irene','F',76,[],[registry('Endometrial',47,'03'),registry('Colorectal',61,'04')],{living:false}),
+  makePerson('oswyn','Oswyn','M',88),
+  makePerson('elin','Elin','F',66,['mabli','emrys'],[pathology('Breast',38,'05'),registry('Ovarian',57,'06')],{variant:'BRCA1 · heterozygous pathogenic variant · fictional laboratory report G41',dominant:true}),
+  makePerson('huw','Huw','M',68,['irene','oswyn'],[registry('Colorectal',51,'07')]),
+  makePerson('gwen','Gwen','F',62,['mabli','emrys'],[reported('Breast',43)]),
+  makePerson('aled','Aled','M',64,['mabli','emrys'],[reported('Pancreatic',null)],{living:false}),
+  makePerson('nia','Nia','F',65,['irene','oswyn'],[pathology('Endometrial',49,'08')]),
+  makePerson('bethan','Bethan','F',41,['gwen'],[reported('Breast',39)]),
+  makePerson('carys','Carys','F',43,['elin','huw']),
+  makePerson('owain','Owain','M',45),
+  makePerson('lowri','Lowri','F',40,['elin','huw'],[pathology('Breast',36,'09')]),
+  makePerson('rhys','Rhys','M',37,['elin','huw']),
+  makePerson('ioan','Ioan','M',42,['nia'],[pathology('Colorectal',37,'10')]),
+  makePerson('ffion','Ffion','F',20,['carys','owain']),
+  makePerson('dylan','Dylan','M',16,['carys','owain']),
+  makePerson('sian','Siân','F',15,['lowri'])
+ ]};
+}
+function kinshipLabel(f,base,q){
+ const sharedParent=(a,b)=>a.id!==b.id&&a.parents.some(key=>b.parents.includes(key));
+ const byId=key=>f.people.find(member=>member.id===key);
+ const term=(female,male,unknown)=>({F:female,M:male}[q.sex]||unknown);
+ if(q.id===base.id)return 'Index patient';
+ if(base.parents.includes(q.id))return term('Mother','Father','Parent');
+ if(q.parents.includes(base.id))return term('Daughter','Son','Child');
+ if(sharedParent(base,q))return term('Sister','Brother','Sibling');
+ if(f.people.some(child=>child.parents.includes(base.id)&&child.parents.includes(q.id)))return 'Co-parent';
+ for(const k of base.parents){
+  const parent=byId(k),side={F:'Maternal ',M:'Paternal '}[parent.sex]||'';
+  if(parent.parents.includes(q.id))return side+term('grandmother','grandfather','grandparent');
+  if(sharedParent(parent,q))return side+term('aunt','uncle','parent’s sibling');
+  if(q.parents.some(k=>sharedParent(parent,byId(k))))return side+'cousin';
+ }
+ if(q.parents.some(k=>sharedParent(base,byId(k))))return term('Niece','Nephew','Sibling’s child');
+ return 'Family member';
 }
 const nhs='https://www.england.nhs.uk/wp-content/uploads/2018/08/rare-and-inherited-disease-eligibility-criteria-v9.2.pdf';
 const nice='https://www.nice.org.uk/guidance/cg164/chapter/recommendations';

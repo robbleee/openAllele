@@ -12,7 +12,7 @@ async function migrate(db){
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock(841701)');
     await client.query(fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8'));
-    await client.query("INSERT INTO kinfield_seed(dataset,families) VALUES ('fictional-v1',$1) ON CONFLICT DO NOTHING",[fs.readFileSync(path.join(__dirname,'seed.json'),'utf8')]);
+    await client.query("INSERT INTO kinfield_seed(dataset,families) VALUES ('fictional-v1',$1) ON CONFLICT (dataset) DO UPDATE SET families=EXCLUDED.families WHERE kinfield_seed.families IS DISTINCT FROM EXCLUDED.families",[fs.readFileSync(path.join(__dirname,'seed.json'),'utf8')]);
     await client.query('COMMIT');
   }catch(err){await client.query('ROLLBACK');throw err}finally{client.release()}
 }

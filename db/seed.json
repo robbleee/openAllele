@@ -190,5 +190,343 @@
         "risk": null
       }
     ]
+  },
+  {
+    "demoId": "griffiths",
+    "name": "Griffiths family",
+    "code": "FM–041",
+    "index": "carys",
+    "people": [
+      {
+        "id": "mabli",
+        "name": "Mabli",
+        "sex": "F",
+        "age": 83,
+        "parents": [],
+        "diagnoses": [
+          {
+            "site": "Breast",
+            "age": 46,
+            "source": "Registry record",
+            "ref": "DEMO-GR-01"
+          },
+          {
+            "site": "Ovarian",
+            "age": 65,
+            "source": "Pathology report",
+            "ref": "DEMO-GP-02"
+          }
+        ],
+        "living": false,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "emrys",
+        "name": "Emrys",
+        "sex": "M",
+        "age": 89,
+        "parents": [],
+        "diagnoses": [
+          {
+            "site": "Prostate",
+            "age": 78,
+            "source": "Family reported",
+            "ref": ""
+          }
+        ],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "irene",
+        "name": "Irene",
+        "sex": "F",
+        "age": 76,
+        "parents": [],
+        "diagnoses": [
+          {
+            "site": "Endometrial",
+            "age": 47,
+            "source": "Registry record",
+            "ref": "DEMO-GR-03"
+          },
+          {
+            "site": "Colorectal",
+            "age": 61,
+            "source": "Registry record",
+            "ref": "DEMO-GR-04"
+          }
+        ],
+        "living": false,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "oswyn",
+        "name": "Oswyn",
+        "sex": "M",
+        "age": 88,
+        "parents": [],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "elin",
+        "name": "Elin",
+        "sex": "F",
+        "age": 66,
+        "parents": [
+          "mabli",
+          "emrys"
+        ],
+        "diagnoses": [
+          {
+            "site": "Breast",
+            "age": 38,
+            "source": "Pathology report",
+            "ref": "DEMO-GP-05"
+          },
+          {
+            "site": "Ovarian",
+            "age": 57,
+            "source": "Registry record",
+            "ref": "DEMO-GR-06"
+          }
+        ],
+        "living": true,
+        "variant": "BRCA1 · heterozygous pathogenic variant · fictional laboratory report G41",
+        "risk": null,
+        "dominant": true
+      },
+      {
+        "id": "huw",
+        "name": "Huw",
+        "sex": "M",
+        "age": 68,
+        "parents": [
+          "irene",
+          "oswyn"
+        ],
+        "diagnoses": [
+          {
+            "site": "Colorectal",
+            "age": 51,
+            "source": "Registry record",
+            "ref": "DEMO-GR-07"
+          }
+        ],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "gwen",
+        "name": "Gwen",
+        "sex": "F",
+        "age": 62,
+        "parents": [
+          "mabli",
+          "emrys"
+        ],
+        "diagnoses": [
+          {
+            "site": "Breast",
+            "age": 43,
+            "source": "Family reported",
+            "ref": ""
+          }
+        ],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "aled",
+        "name": "Aled",
+        "sex": "M",
+        "age": 64,
+        "parents": [
+          "mabli",
+          "emrys"
+        ],
+        "diagnoses": [
+          {
+            "site": "Pancreatic",
+            "age": null,
+            "source": "Family reported",
+            "ref": ""
+          }
+        ],
+        "living": false,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "nia",
+        "name": "Nia",
+        "sex": "F",
+        "age": 65,
+        "parents": [
+          "irene",
+          "oswyn"
+        ],
+        "diagnoses": [
+          {
+            "site": "Endometrial",
+            "age": 49,
+            "source": "Pathology report",
+            "ref": "DEMO-GP-08"
+          }
+        ],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "bethan",
+        "name": "Bethan",
+        "sex": "F",
+        "age": 41,
+        "parents": [
+          "gwen"
+        ],
+        "diagnoses": [
+          {
+            "site": "Breast",
+            "age": 39,
+            "source": "Family reported",
+            "ref": ""
+          }
+        ],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "carys",
+        "name": "Carys",
+        "sex": "F",
+        "age": 43,
+        "parents": [
+          "elin",
+          "huw"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "owain",
+        "name": "Owain",
+        "sex": "M",
+        "age": 45,
+        "parents": [],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "lowri",
+        "name": "Lowri",
+        "sex": "F",
+        "age": 40,
+        "parents": [
+          "elin",
+          "huw"
+        ],
+        "diagnoses": [
+          {
+            "site": "Breast",
+            "age": 36,
+            "source": "Pathology report",
+            "ref": "DEMO-GP-09"
+          }
+        ],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "rhys",
+        "name": "Rhys",
+        "sex": "M",
+        "age": 37,
+        "parents": [
+          "elin",
+          "huw"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "ioan",
+        "name": "Ioan",
+        "sex": "M",
+        "age": 42,
+        "parents": [
+          "nia"
+        ],
+        "diagnoses": [
+          {
+            "site": "Colorectal",
+            "age": 37,
+            "source": "Pathology report",
+            "ref": "DEMO-GP-10"
+          }
+        ],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "ffion",
+        "name": "Ffion",
+        "sex": "F",
+        "age": 20,
+        "parents": [
+          "carys",
+          "owain"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "dylan",
+        "name": "Dylan",
+        "sex": "M",
+        "age": 16,
+        "parents": [
+          "carys",
+          "owain"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null
+      },
+      {
+        "id": "sian",
+        "name": "Siân",
+        "sex": "F",
+        "age": 15,
+        "parents": [
+          "lowri"
+        ],
+        "diagnoses": [],
+        "living": true,
+        "variant": "",
+        "risk": null
+      }
+    ]
   }
 ]

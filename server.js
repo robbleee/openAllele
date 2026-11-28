@@ -7,6 +7,7 @@ const db=process.env.DATABASE_URL?connect():null;
 const args=process.argv.slice(2);
 const port=Number(process.env.PORT||args[args.indexOf('--port')+1])||3000;
 const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']]]);
+const complexDemo=require('./db/seed.json').find(f=>f.demoId==='griffiths');
 const json=(res,status,obj)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(obj));
 async function workspace(req,res){
   if(!db)return json(res,503,{error:'Database unavailable'});
@@ -21,6 +22,8 @@ async function workspace(req,res){
     const found=await db.query('SELECT version,families FROM kinfield_workspaces WHERE session_hash=$1',[key]);
     const row=found.rows[0]||(await db.query("SELECT 0 AS version,families FROM kinfield_seed WHERE dataset='fictional-v1'")).rows[0];
     if(!row)return json(res,503,{error:'Database has not been initialised'});
+    // Earlier workspaces retain their edited families and receive the new example on read.
+    if(!row.families.some(f=>f.demoId===complexDemo.demoId))row.families.push(complexDemo);
     return json(res,200,row);
   }
   if(req.method!=='PUT')return json(res,405,{error:'Unsupported method'});
