@@ -1,4 +1,5 @@
 const http=require('node:http');
+const {guides,guideContent}=require('./lib/guides');
 const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
@@ -10,7 +11,7 @@ const args=process.argv.slice(2);
 const port=Number(process.env.PORT||args[args.indexOf('--port')+1])||3000;
 const {engineUrl,calculateCarrier}=require('./lib/carrier-engine');
 const accounts=require('./lib/accounts');
-const assets=new Map([['/canrisk-settings.js',['canrisk-settings.js','text/javascript']],['/boadicea-file.js',['boadicea-file.js','text/javascript']],['/demo-canrisk.js',['demo-canrisk.js','text/javascript']],['/canrisk-file.js',['canrisk-file.js','text/javascript']],['/history-draft.js',['history-draft.js','text/javascript']],['/trees.js',['trees.js','text/javascript']],['/account.js',['account.js','text/javascript']],['/intake.js',['intake.js','text/javascript']],['/intake-ui.js',['intake-ui.js','text/javascript']],['/family-review.js',['family-review.js','text/javascript']],['/testing-plan.js',['testing-plan.js','text/javascript']],['/carrier.js',['carrier.js','text/javascript']],['/',['landing.html','text/html']],['/app',['index.html','text/html']],['/landing.css',['landing.css','text/css']],['/landing.js',['landing.js','text/javascript']],['/license',['../LICENSE','text/plain']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
+const assets=new Map([['/canrisk-settings.js',['canrisk-settings.js','text/javascript']],['/boadicea-file.js',['boadicea-file.js','text/javascript']],['/demo-canrisk.js',['demo-canrisk.js','text/javascript']],['/canrisk-file.js',['canrisk-file.js','text/javascript']],['/history-draft.js',['history-draft.js','text/javascript']],['/trees.js',['trees.js','text/javascript']],['/account.js',['account.js','text/javascript']],['/intake.js',['intake.js','text/javascript']],['/intake-ui.js',['intake-ui.js','text/javascript']],['/family-review.js',['family-review.js','text/javascript']],['/testing-plan.js',['testing-plan.js','text/javascript']],['/carrier.js',['carrier.js','text/javascript']],['/',['landing.html','text/html']],['/app',['index.html','text/html']],['/landing.css',['landing.css','text/css']],['/public-account.js',['public-account.js','text/javascript']],['/landing.js',['landing.js','text/javascript']],['/license',['../LICENSE','text/plain']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
 const json=(res,status,obj)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(obj));
 function accountCanRiskToken(account){
  if(!account)return null;
@@ -120,10 +121,12 @@ http.createServer(async(req,res)=>{
   if(url.pathname==='/api/carrier')return await calculateCarrier(req,res,json);
   // Preserve workspace links shared before the landing page was introduced.
   const legacyWorkspace=url.pathname==='/'&&['family','person','tab'].some(key=>url.searchParams.has(key));
-  const asset=assets.get(legacyWorkspace?'/app':url.pathname);
+  const guide=guides.get(url.pathname);
+  const asset=guide?['guide.html','text/html']:assets.get(legacyWorkspace?'/app':url.pathname);
   const isWorkspace=asset?.[0]==='index.html';
   if(!asset||!['GET','HEAD'].includes(req.method)){res.writeHead(404).end();return}
   let data=fs.readFileSync(path.join(__dirname,'public',asset[0]));
+  if(guide)data=data.toString().replace('{{title}}',guide.title).replace('{{intro}}',guide.intro).replace('{{guide}}',guideContent(url.pathname));
   if(isWorkspace&&engineUrl())data=data.toString().replace('<main>','<main data-carrier-engine>');
   if(isWorkspace&&localExample(req))data=data.toString().replace('id="canriskExample" hidden','id="canriskExample"');
   if(isWorkspace&&db)data=data.toString().replace('<html lang="en-GB">','<html lang="en-GB" data-storage="postgres">');

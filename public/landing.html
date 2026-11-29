@@ -9,16 +9,21 @@
   <link rel="stylesheet" href="/landing.css">
   <script src="/model.js" defer></script>
   <script src="/landing.js" defer></script>
+  <script src="/public-account.js" defer></script>
 </head>
 <body>
   <header>
-    <h1>openAllele</h1>
+    <a class="wordmark" href="/">openAllele</a>
     <nav aria-label="Account" id="accountNav">
       <a href="/app?account=login">Sign in</a>
       <a class="primary" href="/app?account=register">Register</a>
     </nav>
   </header>
   <main>
+    <section class="home-intro"><h1>A workspace for family cancer history</h1>
+      <p>Draw a pedigree, record the evidence behind each diagnosis and review testing or risk for a relative.</p>
+      <nav aria-label="Guides"><a href="/guides/family-history">Build a family history</a><a href="/guides/import">Bring a tree from CanRisk</a><a href="/guides/risk-review">Review testing and risk</a></nav>
+    </section>
     <section aria-labelledby="family">
       <div class="case-heading">
         <div><h2 id="family">The Morgan family</h2><p>A fictional pedigree. Select a relative to explore their history.</p></div>

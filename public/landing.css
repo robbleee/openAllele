@@ -60,3 +60,29 @@ footer { justify-content: space-between; margin: 20px 0; color: #545b52; }
   dt { margin: 0; }
   .tree button { font-size: .9rem; }
 }
+
+.wordmark { font-size: 1.65rem; font-weight: 650; letter-spacing: -.045em; text-decoration: none; }
+.home-intro { padding: clamp(16px, 3vh, 32px) 0; border-bottom: 1px solid var(--line); }
+.home-intro h1, .guide h1 { font-size: 1.5rem; }
+.home-intro p, .guide-intro { margin-top: 6px; }
+.home-intro nav { display: flex; flex-wrap: wrap; gap: 5px 22px; margin-top: 10px; font-size: .9rem; color: #294b40; }
+.case-heading { margin-top: 16px; }
+.case-heading h2 { font-size: 1.2rem; }
+.guide-layout { display: grid; grid-template-columns: minmax(180px, 1fr) 3fr; gap: 6%; padding: clamp(18px, 4vh, 42px) 0; border-bottom: 1px solid var(--line); }
+.guide-nav { display: grid; align-content: start; gap: 4px; }
+.guide-nav a { padding: 7px 10px; text-decoration: none; }
+.guide-nav a:hover { text-decoration: underline; }
+.guide-nav [aria-current] { background: #e7eee8; color: #294b40; font-weight: 600; }
+.guide { max-width: 68ch; }
+.guide section { margin: 1em 0; }
+.guide h2 { font-size: 1.05rem; margin-bottom: 2px; }
+.guide-action { color: #294b40; font-weight: 600; }
+@media (min-width: 681px) and (max-height: 720px) {
+  .tree { height: 210px; }
+  header { min-height: 56px; }
+  .home-intro { padding: 12px 0; }
+}
+@media (max-width: 680px) {
+  .guide-layout { grid-template-columns: 1fr; gap: 20px; }
+  .guide-nav { border-bottom: 1px solid var(--line); padding-bottom: 10px; font-size: .9rem; }
+}
