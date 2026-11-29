@@ -227,3 +227,40 @@ function setCanRiskIndividualField(f,p,key,value){
  if(k==='mztwin')p.canriskTwin=value;
 }
 if(typeof module!=='undefined')module.exports.setCanRiskIndividualField=setCanRiskIndividualField;
+
+// Use the same deterministic projection to preview and verify the outgoing file.
+function calculationPedigree(file){
+ const families=readCanRiskFile(file);
+ if(families.length!==1)throw Error('Choose a single family for the calculation.');
+ const f=families[0],{version,headers,columns}=f.canrisk;
+ if(!/^##CanRisk [1-4](?:\.0)?$/.test(version))throw Error('Review the additional information on the CanRisk version line before calculating.');
+ const rows=[version];
+ for(const header of headers){
+  if(!header.startsWith('##'))continue;
+  const factor=canRiskFactors.find(([key])=>header.toLowerCase().startsWith('##'+key.toLowerCase()+'='));
+  if(!factor)throw Error('This pedigree has an unrecognised risk factor. Review its CanRisk inputs before calculating.');
+  const value=header.slice(header.indexOf('=')+1);
+  if(factor[0]==='Ethnicity'&&!/^[a-z /;-]+$/i.test(value))throw Error('Review the ethnicity value before calculating.');
+  rows.push(...updateCanRiskFactor([],factor[0],value));
+ }
+ const ids=new Map(f.people.map((p,i)=>[p.id,String(i+1)]));
+ rows.push('##'+columns.join('\t'));
+ for(const p of f.people){
+  const safe=columns.map((key,i)=>{
+   if(!nativeCanRiskColumns.some(k=>k===key))throw Error('Unsupported CanRisk column. Review the file before calculating.');
+   const v=p.canriskValues[i];
+   switch(key){
+    case 'FamID':return 'F1';
+    case 'Name':return 'P'+ids.get(p.id);
+    case 'IndivID':return ids.get(p.id);
+    case 'FathID':case 'MothID':return ids.get(v)||'0';
+    default:
+     if(!/^(?:[0-9]{1,4}|AU|A|F|M|[ST0]:(?:[NP0]|HOM|HET)|[NP0](?::[NP0]){4})$/.test(v))throw Error('Review the coded value for '+key+' before calculating.');
+     return v;
+   }
+  });
+  rows.push(safe.join('\t'));
+ }
+ return rows.join('\n')+'\n';
+}
+if(typeof module!=='undefined')module.exports.calculationPedigree=calculationPedigree;

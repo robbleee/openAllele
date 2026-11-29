@@ -68,3 +68,20 @@ test('native Kinfield trees export model fields and preserve both parental roles
  assert.equal(target.variant,'CanRisk input · BRCA1 T:N');
  assert.equal(target.canriskValues[10],'1996');
 });
+
+test('the reviewed calculation file strips identifiers and preserves the target and both parental links',()=>{
+ const {calculationPedigree}=require('../public/canrisk-file');
+ const source=require('node:fs').readFileSync(require.resolve('../scripts/fixtures/canrisk-example.txt'),'utf8');
+ const file=calculationPedigree(source.replace('##FamID','# private comment\n##FamID'));
+ const [original]=readCanRiskFile(source),[reviewed]=readCanRiskFile(file);
+ assert.equal(calculationPedigree(file),file);
+ assert.ok(!file.includes('private comment')&&!file.includes(original.code));
+ const position=key=>String(original.people.findIndex(p=>p.id===key)+1);
+ assert.equal(reviewed.index,position(original.index));
+ original.people.forEach((p,i)=>{
+  assert.equal(reviewed.people[i].name,'P'+(i+1));
+  assert.deepEqual(reviewed.people[i].parents,p.parents.map(position));
+  assert.deepEqual(reviewed.people[i].diagnoses,p.diagnoses);
+ });
+ assert.throws(()=>calculationPedigree(source.replace('##FamID','##Private=unreviewed\n##FamID')));
+});

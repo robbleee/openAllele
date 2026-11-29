@@ -65,15 +65,17 @@ async function workspace(req,res,url){
   const same=await db.query('SELECT version FROM kinfield_workspaces WHERE session_hash=$1 AND version=$2 AND families=$3::jsonb',[key,body.version+1,data]);
   return same.rowCount?json(res,200,same.rows[0]):json(res,409,{error:'A newer version exists'});
 }
-// Hosted testing uses a fixed public Cambridge example. No request body is forwarded.
+// Hosted calculations accept only the canonical file reviewed in the client.
+const {calculationPedigree}=require('./public/canrisk-file');
+const {calculatePedigree}=require('./lib/hosted-canrisk');
 const {calculateExample}=require('./scripts/check-canrisk-api');
 function localExample(req){
  return !db&&!process.env.DYNO&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 }
-async function hostedExample(req,res){
+async function hostedCalculation(req,res,tree=false){
  if(req.method!=='POST')return json(res,405,{error:'Use POST.'});
  res.setHeader('Cache-Control','no-store');
- if(req.headers['x-kinfield-example']!=='1')return json(res,403,{error:'Open the CanRisk test in Kinfield.'});
+ if(tree?req.headers['x-kinfield-confirm']!=='send-reviewed-pedigree':req.headers['x-kinfield-example']!=='1')return json(res,403,{error:'Review and confirm the calculation in Kinfield.'});
  let savedToken=null;
  if(!localExample(req)){
   const account=db&&await accounts.identity(db,req);
@@ -85,10 +87,19 @@ async function hostedExample(req,res){
  if(!token)return json(res,401,{error:'Connect your own CanRisk account first.'});
  const model=req.headers['x-kinfield-model']||'breast';
  if(!['breast','ovarian'].includes(model))return json(res,422,{error:'Select a supported model.'});
- try{return json(res,200,await calculateExample(token,model))}
+ let file;
+ if(tree){
+  if(req.headers['content-type']!=='text/plain')return json(res,415,{error:'A reviewed pedigree is required.'});
+  const chunks=[];let size=0;
+  for await(const chunk of req){size+=chunk.length;if(size>100000)return json(res,413,{error:'The pedigree exceeds the 100 kB limit.'});chunks.push(chunk)}
+  file=Buffer.concat(chunks).toString();
+  try{if(calculationPedigree(file)!==file)throw Error()}catch{return json(res,422,{error:'Review the de-identified pedigree before sending.'})}
+ }
+ try{return json(res,200,tree?await calculatePedigree(token,model,file):await calculateExample(token,model))}
  catch(err){
   if([401,403].includes(err.status))return json(res,401,{error:'Cambridge declined this token. Connect your CanRisk account again.'});
-  return json(res,502,{error:'Cambridge did not return a verified example result.'});
+  if(err.status===400||err.status===422)return json(res,422,{error:'CanRisk declined the pedigree. Check the target’s eligibility, ages, years of birth and model inputs.'});
+  return json(res,502,{error:'Cambridge did not return a verified result. Please try again.'});
  }
 }
 http.createServer(async(req,res)=>{
@@ -99,7 +110,8 @@ http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   if(url.pathname==='/api/account'||url.pathname.startsWith('/api/account/'))return await accounts.authRoute(db,req,res,url,json);
   if(['/api/workspace','/api/assessment'].includes(url.pathname))return await workspace(req,res,url);
-  if(url.pathname==='/api/canrisk-example')return await hostedExample(req,res);
+  if(url.pathname==='/api/canrisk-calculate')return await hostedCalculation(req,res,true);
+  if(url.pathname==='/api/canrisk-example')return await hostedCalculation(req,res);
   if(url.pathname==='/api/carrier')return await calculateCarrier(req,res,json);
   const asset=assets.get(url.pathname);
   if(!asset||!['GET','HEAD'].includes(req.method)){res.writeHead(404).end();return}

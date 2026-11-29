@@ -342,7 +342,55 @@ function openRelativeEditor(childOnly){
   request?.abort();request=null;connectedToken='';tokenField.value='';tokenField.disabled=false;
   $('detachCanRisk').hidden=true;$('runExample').disabled=false;output.replaceChildren();
  }
- act('canriskExample',()=>dialog.showModal());
+ let reviewed=null;
+ const clearReview=()=>{reviewed=null;$('treeReview').hidden=true;$('outgoingFile').textContent=''};
+ function openConnection(tree){
+  clearReview();output.replaceChildren();$('reviewTree').hidden=!tree;$('runExample').hidden=tree;
+  $('canriskTitle').textContent=tree?'Calculate with CanRisk':'Connect your CanRisk account';
+  dialog.showModal();
+  if(tree&&serverBacked&&!accountEmail){$('reviewTree').hidden=true;output.textContent='Sign in to your Kinfield account to calculate this pedigree.'}
+ }
+ act('canriskExample',()=>openConnection(false));
+ act('calculateTree',()=>openConnection(true));
+ $('exampleModel').onchange=clearReview;
+ dialog.addEventListener('close',()=>{clearReview();request?.abort()});
+ act('reviewTree',()=>{
+  clearReview();output.replaceChildren();
+  try{
+   const f=fam(),p=f.people.find(q=>q.id===f.index);
+   const file=calculationPedigree(currentCanRiskInput(f)),model=$('exampleModel').value;
+   reviewed={f,p,file,model,scope:workspaceScope};
+   $('treeDisclosure').textContent='Calculate '+model+' cancer risk for '+p.name+' in '+f.name+' ('+f.people.length+' people). Kinfield will send the file below to the University of Cambridge at canrisk.org using your CanRisk credential, the service label “kinfield”, and UK cancer rates and mutation frequencies. It includes family links, sex, ages, years of birth, cancer history, and any coded ancestry, genetic tests, pathology and target risk factors in the file. Names and record IDs are replaced with numbered labels. This family health information can still be identifying.';
+   $('outgoingFile').textContent=file;$('treeReview').hidden=false;
+  }catch(err){output.textContent=err.message}
+ });
+ act('confirmTree',async()=>{
+  const review=reviewed;
+  if(!review||request)return;
+  const token=connectedToken||tokenField.value.trim();
+  if(!token&&$('linkedCanRisk').hidden){output.textContent='Enter your CanRisk API token first.';tokenField.focus();return}
+  const {f,p,file,model,scope}=review;
+  const current=()=>fam()===f&&scope===workspaceScope&&p===f.people.find(q=>q.id===f.index)&&file===calculationPedigree(currentCanRiskInput(f));
+  const controller=new AbortController();
+  try{
+   if(!current())throw Error('The tree changed. Review it again.');
+   clearReview();request=controller;$('reviewTree').disabled=true;$('exampleModel').disabled=true;
+   output.textContent='Calculating with Cambridge…';
+   const res=await fetch('/api/canrisk-calculate',{method:'POST',signal:controller.signal,headers:{'Content-Type':'text/plain','X-Kinfield-Confirm':'send-reviewed-pedigree','X-Kinfield-Model':model,'X-Kinfield-Scope':scope||'local',...(token?{Authorization:'Token '+token}:{})},body:file});
+   const data=await res.json();if(!res.ok)throw Error(data.error||'Calculation failed.');
+   if(controller.signal.aborted)return;
+   if(!current())throw Error('The tree changed during calculation. Review it and calculate again.');
+   const [sent]=readCanRiskFile(file),target={id:sent.index};
+   const carrier=data.carrier&&parseCarrierReport(data.carrier,sent,target);
+   const outcome=data.outcome&&parseRiskReport(data.outcome.report,sent,target);
+   if((!carrier&&!outcome)||(outcome&&outcome.disease!==model+' cancer risk'))throw Error('Unexpected model result.');
+   for(const report of [carrier,outcome?.report].filter(Boolean))Object.assign(report.pedigree_result[0],{family_id:carrierFamilyId(f),proband_id:p.id});
+   if(carrier)p.carrierReport=carrier;
+   if(outcome){p.canriskOutcomes??={};p.canriskOutcomes[outcome.disease]=outcome.report}
+   connectedToken=token;save(false);id=p.id;tab='Risk & testing';setView('person',true);render();dialog.close();
+  }catch(err){if(err.name!=='AbortError')output.textContent=err.message}
+  finally{if(request===controller)request=null;$('exampleModel').disabled=false;$('reviewTree').disabled=false}
+ });
  act('closeCanRisk',()=>dialog.close());
  act('detachCanRisk',disconnect);
  window.addEventListener('pagehide',disconnect);
