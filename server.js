@@ -12,6 +12,10 @@ const {engineUrl,calculateCarrier}=require('./lib/carrier-engine');
 const accounts=require('./lib/accounts');
 const assets=new Map([['/canrisk-file.js',['canrisk-file.js','text/javascript']],['/history-draft.js',['history-draft.js','text/javascript']],['/trees.js',['trees.js','text/javascript']],['/account.js',['account.js','text/javascript']],['/intake.js',['intake.js','text/javascript']],['/intake-ui.js',['intake-ui.js','text/javascript']],['/testing-plan.js',['testing-plan.js','text/javascript']],['/carrier.js',['carrier.js','text/javascript']],['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
 const json=(res,status,obj)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(obj));
+function accountCanRiskToken(account){
+ if(!account)return null;
+ return process.env['KINFIELD_CANRISK_'+accounts.hash(account.workspace_key).toUpperCase()]||null;
+}
 async function workspace(req,res,url){
   if(!db)return json(res,503,{error:'Database unavailable'});
   let token=(req.headers.cookie||'').match(/(?:^|;\s*)kinfield_session=([a-f0-9]{64})(?:;|$)/)?.[1];
@@ -37,7 +41,7 @@ async function workspace(req,res,url){
     if(!row)return json(res,503,{error:'Database has not been initialised'});
     const error=validateFamilies(row.families);
     if(error)return json(res,422,{error});
-    return json(res,200,reporting?assess(row.families,row.version):{...row,scope,account:account?.email||null});
+    return json(res,200,reporting?assess(row.families,row.version):{...row,scope,account:account?.email||null,hasCanRiskConnection:!!accountCanRiskToken(account)});
   }
   if(req.method!=='PUT')return json(res,405,{error:'Unsupported method'});
   if(req.headers['content-type']?.split(';')[0]!=='application/json')return json(res,415,{error:'JSON required'});
@@ -70,13 +74,16 @@ async function hostedExample(req,res){
  if(req.method!=='POST')return json(res,405,{error:'Use POST.'});
  res.setHeader('Cache-Control','no-store');
  if(req.headers['x-kinfield-example']!=='1')return json(res,403,{error:'Open the CanRisk test in Kinfield.'});
+ let savedToken=null;
  if(!localExample(req)){
   const account=db&&await accounts.identity(db,req);
   if(!account||req.headers['x-kinfield-scope']!==accounts.hash('scope:'+account.workspace_key))return json(res,403,{error:'Sign in to your Kinfield workspace.'});
+  savedToken=accountCanRiskToken(account);
  }
  const match=/^Token ([a-zA-Z0-9_-]{20,200})$/.exec(req.headers.authorization||'');
- if(!match)return json(res,401,{error:'Connect your own CanRisk account first.'});
- try{return json(res,200,await calculateExample(match[1]))}
+ const token=req.headers.authorization?match?.[1]:savedToken;
+ if(!token)return json(res,401,{error:'Connect your own CanRisk account first.'});
+ try{return json(res,200,await calculateExample(token))}
  catch(err){
   if([401,403].includes(err.status))return json(res,401,{error:'Cambridge declined this token. Connect your CanRisk account again.'});
   return json(res,502,{error:'Cambridge did not return a verified example result.'});

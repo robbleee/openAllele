@@ -54,6 +54,8 @@ async function start(){
   $('assessmentTools').hidden=false;
   $('notice').textContent='';document.querySelector('.foot span').textContent='Fictional cases only · This browser has its own database-backed workspace.';
   for(const key of ['families','intake','addRel','listMode'])$(key).disabled=false;
+  $('linkedCanRisk').hidden=!data.hasCanRiskConnection;
+  $('tokenEntry').hidden=$('canriskGetToken').hidden=!!data.hasCanRiskConnection;
   configureAccount(accountEmail);
   render();
  }catch{$('notice').textContent='Could not load the database. Reload the page to retry.'}
@@ -347,15 +349,15 @@ function openRelativeEditor(childOnly){
  dialog.addEventListener('close',()=>{$('cambridgeTokenForm').reset();tokenField.value=''});
  act('runExample',async()=>{
   const token=connectedToken||tokenField.value.trim();
-  if(!token){output.textContent='Enter your CanRisk API token first.';tokenField.focus();return}
+  if(!token&&$('linkedCanRisk').hidden){output.textContent='Enter your CanRisk API token first.';tokenField.focus();return}
   const controller=new AbortController();request=controller;$('runExample').disabled=true;output.textContent='Calculating with your CanRisk account…';
   try{
-   const response=await fetch('/api/canrisk-example',{method:'POST',signal:controller.signal,headers:{'X-Kinfield-Example':'1','X-Kinfield-Scope':workspaceScope||'local',Authorization:'Token '+token}});
+   const response=await fetch('/api/canrisk-example',{method:'POST',signal:controller.signal,headers:{'X-Kinfield-Example':'1','X-Kinfield-Scope':workspaceScope||'local',...(token?{Authorization:'Token '+token}:{})}});
    const result=await response.json();
    if(!response.ok){if(response.status===401)disconnect();throw Error(result.error)}
    if(controller.signal.aborted)return;
    const summary=carrierSummary(result);connectedToken=token;tokenField.value='';tokenField.disabled=true;
-   $('detachCanRisk').hidden=false;$('canriskGetToken').open=false;
+   $('detachCanRisk').hidden=!token;$('canriskGetToken').open=false;
    output.innerHTML='<h3>Example carrier probabilities</h3><dl class="carrier-genes">'+summary.genes.map(g=>'<div><dt>'+esc(g.gene)+'</dt><dd>'+displayPercent(g.percent)+'</dd></div>').join('')+'</dl><small>'+esc(summary.version)+' · '+esc(summary.timestamp)+'</small>'+summary.warnings.map(w=>'<p>'+esc(w)+'</p>').join('')+'<p><a href="https://canrisk.org/" target="_blank" rel="noreferrer">Calculated by CanRisk</a></p>';
   }catch(err){if(err.name!=='AbortError')output.textContent=err.message}finally{if(request===controller){request=null;$('runExample').disabled=false}}
  });
