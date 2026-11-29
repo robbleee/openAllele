@@ -332,18 +332,34 @@ function openRelativeEditor(childOnly){
  $('rel').onchange=toggle;toggle();
 }
 
-act('canriskExample',()=>{
- modal('Test CanRisk API','<p>Run Cambridge’s published fictional example with UK model settings. The result belongs to the example family.</p><button id="runExample" type="button">Calculate example</button><div id="exampleOutput" role="status"></div>',()=>{},'Close');
+(function connectCanRisk(){
+ let connectedToken='',request=null;
+ const dialog=$('canriskConnect'),tokenField=$('individualToken'),output=$('exampleOutput');
+ function disconnect(){
+  request?.abort();request=null;connectedToken='';tokenField.value='';tokenField.disabled=false;
+  $('detachCanRisk').hidden=true;$('runExample').disabled=false;output.replaceChildren();
+ }
+ act('canriskExample',()=>dialog.showModal());
+ act('closeCanRisk',()=>dialog.close());
+ act('detachCanRisk',disconnect);
+ window.addEventListener('pagehide',disconnect);
+ $('cambridgeTokenForm').addEventListener('submit',()=>setTimeout(()=>$('cambridgeTokenForm').reset(),0));
+ dialog.addEventListener('close',()=>{$('cambridgeTokenForm').reset();tokenField.value=''});
  act('runExample',async()=>{
-  const button=$('runExample'),output=$('exampleOutput');button.disabled=true;output.textContent='Calculating…';
+  const token=connectedToken||tokenField.value.trim();
+  if(!token){output.textContent='Enter your CanRisk API token first.';tokenField.focus();return}
+  const controller=new AbortController();request=controller;$('runExample').disabled=true;output.textContent='Calculating with your CanRisk account…';
   try{
-   const response=await fetch('/api/canrisk-example',{method:'POST',headers:{'X-Kinfield-Example':'1'}});
-   const result=await response.json();if(!response.ok)throw Error(result.error);
-   const summary=carrierSummary(result);
+   const response=await fetch('/api/canrisk-example',{method:'POST',signal:controller.signal,headers:{'X-Kinfield-Example':'1','X-Kinfield-Scope':workspaceScope||'local',Authorization:'Token '+token}});
+   const result=await response.json();
+   if(!response.ok){if(response.status===401)disconnect();throw Error(result.error)}
+   if(controller.signal.aborted)return;
+   const summary=carrierSummary(result);connectedToken=token;tokenField.value='';tokenField.disabled=true;
+   $('detachCanRisk').hidden=false;$('canriskGetToken').open=false;
    output.innerHTML='<h3>Example carrier probabilities</h3><dl class="carrier-genes">'+summary.genes.map(g=>'<div><dt>'+esc(g.gene)+'</dt><dd>'+displayPercent(g.percent)+'</dd></div>').join('')+'</dl><small>'+esc(summary.version)+' · '+esc(summary.timestamp)+'</small>'+summary.warnings.map(w=>'<p>'+esc(w)+'</p>').join('')+'<p><a href="https://canrisk.org/" target="_blank" rel="noreferrer">Calculated by CanRisk</a></p>';
-  }catch(err){output.textContent=err.message}finally{button.disabled=false}
+  }catch(err){if(err.name!=='AbortError')output.textContent=err.message}finally{if(request===controller){request=null;$('runExample').disabled=false}}
  });
-});
+})();
 act('loadCanRisk',loadCanRisk);act('canriskInput',showCanRiskInput);act('myTrees',showTrees);act('createTree',createTree);act('familyNotes',familyNotes);
 $('families').onchange=e=>{if(e.target.value==='new'){render();createTree()}else openTree(Number(e.target.value))};
 act('intake',()=>openHistoryIntake());

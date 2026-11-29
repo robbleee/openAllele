@@ -1,6 +1,7 @@
 'use strict';
 function configureAccount(email){
  const open=$('accountButton'),dialog=$('accountDialog'),fields=$('accountFields'),title=$('accountTitle'),message=$('accountMessage'),submit=$('accountSubmit');
+ $('canriskExample').hidden=!email;
  open.hidden=false;open.textContent=email?'Account':'Sign in';
  if(email)document.querySelector('.foot span').textContent='Fictional cases only · Trees are saved to your account.';
  let stage='login',address='',busy=false,copy=false;

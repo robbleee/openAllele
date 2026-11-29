@@ -63,31 +63,30 @@ async function workspace(req,res,url){
 }
 // Hosted testing uses a fixed public Cambridge example. No request body is forwarded.
 const {calculateExample}=require('./scripts/check-canrisk-api');
-let exampleRun=null,exampleResult=null;
-async function canTestExample(req){
- if(!process.env.KINFIELD_BWS_TOKEN)return false;
- if(db){
-  const account=await accounts.identity(db,req);
-  return !!account&&accounts.hash(account.workspace_key)===process.env.KINFIELD_BWS_TESTER;
- }
- return !process.env.DYNO&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+function localExample(req){
+ return !db&&!process.env.DYNO&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 }
 async function hostedExample(req,res){
  if(req.method!=='POST')return json(res,405,{error:'Use POST.'});
- if(req.headers['x-kinfield-example']!=='1'||!await canTestExample(req))return json(res,403,{error:'This workspace is not enabled for hosted testing.'});
- if(exampleResult&&Date.now()-exampleResult.time<60000)return json(res,200,exampleResult.report);
- try{
-  exampleRun??=calculateExample().finally(()=>{exampleRun=null});
-  const report=await exampleRun;
-  exampleResult={time:Date.now(),report};
-  return json(res,200,report);
- }catch{return json(res,502,{error:'Cambridge did not return a verified example result.'})}
+ res.setHeader('Cache-Control','no-store');
+ if(req.headers['x-kinfield-example']!=='1')return json(res,403,{error:'Open the CanRisk test in Kinfield.'});
+ if(!localExample(req)){
+  const account=db&&await accounts.identity(db,req);
+  if(!account||req.headers['x-kinfield-scope']!==accounts.hash('scope:'+account.workspace_key))return json(res,403,{error:'Sign in to your Kinfield workspace.'});
+ }
+ const match=/^Token ([a-zA-Z0-9_-]{20,200})$/.exec(req.headers.authorization||'');
+ if(!match)return json(res,401,{error:'Connect your own CanRisk account first.'});
+ try{return json(res,200,await calculateExample(match[1]))}
+ catch(err){
+  if([401,403].includes(err.status))return json(res,401,{error:'Cambridge declined this token. Connect your CanRisk account again.'});
+  return json(res,502,{error:'Cambridge did not return a verified example result.'});
+ }
 }
 http.createServer(async(req,res)=>{
  try{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self' https://canrisk.org/auth-token/");
   const url=new URL(req.url,'http://localhost');
   if(url.pathname==='/api/account'||url.pathname.startsWith('/api/account/'))return await accounts.authRoute(db,req,res,url,json);
   if(['/api/workspace','/api/assessment'].includes(url.pathname))return await workspace(req,res,url);
@@ -97,7 +96,7 @@ http.createServer(async(req,res)=>{
   if(!asset||!['GET','HEAD'].includes(req.method)){res.writeHead(404).end();return}
   let data=fs.readFileSync(path.join(__dirname,'public',asset[0]));
   if(url.pathname==='/'&&engineUrl())data=data.toString().replace('<main>','<main data-carrier-engine>');
-  if(url.pathname==='/'&&await canTestExample(req))data=data.toString().replace('id="canriskExample" hidden','id="canriskExample"');
+  if(url.pathname==='/'&&localExample(req))data=data.toString().replace('id="canriskExample" hidden','id="canriskExample"');
   if(url.pathname==='/'&&db)data=data.toString().replace('<html lang="en-GB">','<html lang="en-GB" data-storage="postgres">');
   res.writeHead(200,{'Content-Type':asset[1]+'; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
   res.end(req.method==='HEAD'?undefined:data);

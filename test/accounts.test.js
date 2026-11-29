@@ -27,6 +27,10 @@ test('password-protected workspaces follow the account across devices, keep rece
   assert.equal((await request('/account/login','',{email:mail,password:'wrong'})).status,401);
   assert.equal((await request('/account/code','',{email:mail})).status,404);
   const saved=await(await request('/workspace',session)).json();
+  const example=(cookie,scope)=>fetch(api+'/canrisk-example',{method:'POST',headers:{cookie,'X-Kinfield-Example':'1','X-Kinfield-Scope':scope}});
+  assert.equal((await example('',saved.scope)).status,403);
+  assert.equal((await example(session,workspace.scope)).status,403);
+  assert.equal((await example(session,saved.scope)).status,401);
   assert.equal(saved.account,mail);assert.equal(saved.families[0].name,'Account A demo');assert.notEqual(saved.scope,workspace.scope);
   assert.equal((await request('/assessment?revision=1',session)).status,200);
   assert.equal((await request('/workspace',session,{...workspace,version:1},'PUT')).status,409);
