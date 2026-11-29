@@ -85,3 +85,40 @@ test('the reviewed calculation file strips identifiers and preserves the target 
  });
  assert.throws(()=>calculationPedigree(source.replace('##FamID','##Private=unreviewed\n##FamID')));
 });
+
+test('calculation distinguishes native unknown history from reviewed unaffected history',()=>{
+ const {prepareCanRiskCalculation}=require('../public/canrisk-file');
+ const p={id:'t',name:'Alex',sex:'F',age:50,living:true,parents:[],diagnoses:[],variant:'',canriskEdits:{Yob:'1976'}};
+ const f={code:'Native',index:'t',people:[p]};
+ assert.throws(()=>prepareCanRiskCalculation(f),/Review personal cancer history for Alex/);
+ p.historyStatus='unknown';
+ assert.doesNotThrow(()=>currentCanRiskInput(f));
+ assert.throws(()=>prepareCanRiskCalculation(f),/Review personal cancer history for Alex/);
+ p.historyStatus='unaffected';
+ assert.equal(readCanRiskFile(prepareCanRiskCalculation(f))[0].people[0].diagnoses.length,0);
+});
+
+test('calculation preserves imported unaffected codes and checks new relatives and changed histories',()=>{
+ const {prepareCanRiskCalculation}=require('../public/canrisk-file');
+ const [f]=readCanRiskFile(example());
+ assert.doesNotThrow(()=>prepareCanRiskCalculation(f));
+ const ann=f.people[1];ann.historyStatus='unknown';
+ assert.throws(()=>prepareCanRiskCalculation(f),/Review personal cancer history for Ann/);
+ ann.historyStatus='unaffected';
+ f.people[0].diagnoses=[];
+ assert.throws(()=>prepareCanRiskCalculation(f),/Review personal cancer history for Alex/);
+ f.people[0].historyStatus='unaffected';
+ f.people.push({id:'new',name:'Sam',sex:'M',age:50,living:true,parents:[],diagnoses:[],variant:''});
+ assert.throws(()=>prepareCanRiskCalculation(f),/Review personal cancer history for Sam/);
+ f.people[4].diagnoses=[{site:'Prostate',age:43,source:'Family reported',ref:''}];
+ assert.doesNotThrow(()=>prepareCanRiskCalculation(f));
+});
+
+test('calculation review validates v4 columns and coded ancestry',()=>{
+ const {calculationPedigree}=require('../public/canrisk-file');
+ const fixture=require('node:fs').readFileSync(require.resolve('../scripts/fixtures/canrisk-example.txt'),'utf8');
+ assert.throws(()=>calculationPedigree(fixture.replace('CanRisk 2.0','CanRisk 4.0')),/v4 model columns/);
+ const lines=fixture.trimEnd().split('\n'),row=lines[2].split('\t');
+ row[16]='99';lines[2]=row.join('\t');
+ assert.throws(()=>calculationPedigree(lines.join('\n')),/Ashkn/);
+});

@@ -72,3 +72,18 @@ test('age-specific reports select the intended target, preserve baseline and rej
  assert.deepEqual(outcome.report.pedigree_result[0].baseline_cancer_risks,[row(1.1)]);
  raw.pedigree_result[0].cancer_risks[0][key].decimal=0.99;assert.throws(()=>parseRiskReport(raw,f,p));
 });
+
+test('assessments retain separate model carrier probabilities and older reports with unspecified model',()=>{
+ const f=family(),p=member(f,'carys');
+ const ovarian=report();
+ ovarian.pedigree_result[0].mutation_probabilties[1]={BRIP1:{decimal:.025,percent:2.5}};
+ p.canriskCarriers={breast:report(),ovarian};p.carrierReport=report();
+ const person=require('../lib/assessment').assess([f],2).families[0].people.find(x=>x.id===p.id);
+ assert.equal(person.carrier.models.breast.genes[0].gene,'BRCA1');
+ assert.equal(person.carrier.models.ovarian.genes[0].gene,'BRIP1');
+ assert.equal(person.carrier.model.genes[0].gene,'BRCA1');
+ ovarian.pedigree_result[0].proband_id='other';
+ assert.ok(validateFamilies([f]));
+ p.canriskCarriers={unknown:report()};
+ assert.ok(validateFamilies([f]));
+});

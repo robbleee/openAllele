@@ -228,21 +228,40 @@ function setCanRiskIndividualField(f,p,key,value){
 }
 if(typeof module!=='undefined')module.exports.setCanRiskIndividualField=setCanRiskIndividualField;
 
+function prepareCanRiskCalculation(f){
+ const source=canRiskSource(f);
+ const codedUnaffected=new Set(source.people.filter(p=>!p.diagnoses.length).map(p=>p.id));
+ const unreviewed=f.people.filter(p=>{
+  if(p.diagnoses.length||p.historyStatus==='unaffected')return false;
+  return p.historyStatus==='unknown'||!codedUnaffected.has(p.id);
+ });
+ if(unreviewed.length){
+  const names=unreviewed.map(p=>p.name).join(', ');
+  throw Error('Review personal cancer history for '+names+'. CanRisk would record these people as unaffected. Add known diagnoses or confirm an unaffected history in Edit person before calculating.');
+ }
+ return calculationPedigree(currentCanRiskInput(f));
+}
+if(typeof module!=='undefined')module.exports.prepareCanRiskCalculation=prepareCanRiskCalculation;
+
 // Use the same deterministic projection to preview and verify the outgoing file.
 function calculationPedigree(file){
  const families=readCanRiskFile(file);
  if(families.length!==1)throw Error('Choose a single family for the calculation.');
  const f=families[0],{version,headers,columns}=f.canrisk;
  if(!/^##CanRisk [1-4](?:\.0)?$/.test(version))throw Error('Review the additional information on the CanRisk version line before calculating.');
+ if(/^##CanRisk 4/.test(version)&&columns.join(' ')!==nativeCanRiskColumns.join(' '))throw Error('Check the v4 model columns against the CanRisk specification before calculating.');
  const rows=[version];
  for(const header of headers){
   if(!header.startsWith('##'))continue;
   const factor=canRiskFactors.find(([key])=>header.toLowerCase().startsWith('##'+key.toLowerCase()+'='));
   if(!factor)throw Error('This pedigree has an unrecognised risk factor. Review its CanRisk inputs before calculating.');
   const value=header.slice(header.indexOf('=')+1);
-  if(factor[0]==='Ethnicity'&&!/^[a-z /;-]+$/i.test(value))throw Error('Review the ethnicity value before calculating.');
+  if(factor[0]==='Ethnicity'&&!/^[a-z ,/;’-]+$/i.test(value))throw Error('Review the ethnicity value before calculating.');
   rows.push(...updateCanRiskFactor([],factor[0],value));
  }
+ const codedPatterns={Ashkn:/^[01]$/,MZtwin:/^[0-9A]$/,Yob:/^(?:0|[1-9][0-9]{3})$/,
+  HOXB13:/^(?:0:0|T:(?:HOM|HET|N))$/,'ER:PR:HER2:CK14:CK56':/^[NP0](?::[NP0]){4}$/};
+ const genePattern=/^(?:0:0|[ST]:[PN])$/;
  const ids=new Map(f.people.map((p,i)=>[p.id,String(i+1)]));
  rows.push('##'+columns.join('\t'));
  for(const p of f.people){
@@ -254,10 +273,11 @@ function calculationPedigree(file){
     case 'Name':return 'P'+ids.get(p.id);
     case 'IndivID':return ids.get(p.id);
     case 'FathID':case 'MothID':return ids.get(v)||'0';
-    default:
-     if(!/^(?:[0-9]{1,4}|AU|A|F|M|[ST0]:(?:[NP0]|HOM|HET)|[NP0](?::[NP0]){4})$/.test(v))throw Error('Review the coded value for '+key+' before calculating.');
-     return v;
    }
+   const pattern=codedPatterns[key]||(/^(?:BRCA[12]|PALB2|ATM|CHEK2|BARD1|RAD51[CD]|BRIP1)$/.test(key)?genePattern:null);
+   if(pattern&&!pattern.test(v))throw Error('Review the coded value for '+key+' before calculating.');
+   // readCanRiskFile already validated the remaining sex, age, diagnosis and status columns.
+   return v;
   });
   rows.push(safe.join('\t'));
  }

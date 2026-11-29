@@ -60,7 +60,7 @@ async function start(){
   render();
  }catch{$('notice').textContent='Could not load the database. Reload the page to retry.'}
 }
-function save(invalidate=true){if(invalidate)for(const q of fam().people){q.risk=null;delete q.riskRef;delete q.ai;delete q.carrierReport;delete q.canriskOutcomes}if(serverBacked){pending=structuredClone(families);void flush();render();return}try{localStorage.setItem('kinfield-v1',JSON.stringify(families))}catch{$('notice').textContent='Browser storage unavailable. Changes last for this session.'}render()}
+function save(invalidate=true){if(invalidate)for(const q of fam().people){q.risk=null;delete q.riskRef;delete q.ai;delete q.carrierReport;delete q.canriskCarriers;delete q.canriskOutcomes}if(serverBacked){pending=structuredClone(families);void flush();render();return}try{localStorage.setItem('kinfield-v1',JSON.stringify(families))}catch{$('notice').textContent='Browser storage unavailable. Changes last for this session.'}render()}
 const phone=matchMedia('(max-width:700px)');
 function setView(view,move=false){
  document.body.dataset.view=view;
@@ -299,8 +299,10 @@ function render(){
  }else if(tab==='Relatives'){
   renderRelatives(f,p);
  }else if(tab==='Risk & testing'){
+ const outcomes=Object.entries(p.canriskOutcomes||{});
  const hasRisk=p.risk!==null&&p.risk!==undefined;
- $('panel').innerHTML=carrierPanel(f,p)+'<h2>Cancer risk</h2><div class="record">'+(hasRisk?'<b>'+p.risk+'% · '+riskBand(p.risk)+'</b><p>Breast cancer lifetime risk from age 20.</p><small>'+esc(p.riskRef||'Fictional example estimate')+' · NICE CG164</small>':'<p>No validated numerical estimate recorded.</p>')+'</div>'+((p.sex==='F'&&!p.diagnoses.length&&p.living)?'<button id="riskInput" class="navlink">Enter reference breast risk</button>':'')+'<h3>Testing indications</h3>'+routes(f,p).map(r=>'<div class="record"><b>'+esc(r.code)+'</b><p>'+esc(r.reason)+'</p></div>').join('')+'<details><summary>Coverage and guidance</summary><p>Native review supports selected NHS England indications. Any cancer site can be recorded. Absolute cancer risks and carrier probabilities need a validated model. The breast band uses lifetime risk from age 20 only.</p><a target="_blank" rel="noreferrer" href="'+nice+'">NICE CG164</a> · <a target="_blank" rel="noreferrer" href="'+nhs+'">NHS England v9.2</a></details>';
+ const riskResults=outcomes.map(([disease,report])=>riskOutcomeHtml({disease,report})).join('');
+ $('panel').innerHTML=carrierPanel(f,p)+'<h2>Cancer risk</h2>'+riskResults+(hasRisk?'<div class="record"><b>'+p.risk+'% · '+riskBand(p.risk)+'</b><p>Breast cancer lifetime risk from age 20.</p><small>'+esc(p.riskRef||'Fictional example estimate')+' · NICE CG164</small></div>':outcomes.length?'':'<p>No cancer risk estimate recorded.</p>')+((p.sex==='F'&&!p.diagnoses.length&&p.living)?'<button id="riskInput" class="navlink">Enter reference breast risk</button>':'')+'<h3>Testing indications</h3>'+routes(f,p).map(r=>'<div class="record"><b>'+esc(r.code)+'</b><p>'+esc(r.reason)+'</p></div>').join('')+'<details><summary>Coverage and guidance</summary><p>Native review supports selected NHS England indications. Any cancer site can be recorded. Absolute cancer risks and carrier probabilities need a validated model. The breast band uses lifetime risk from age 20 only.</p><a target="_blank" rel="noreferrer" href="'+nice+'">NICE CG164</a> · <a target="_blank" rel="noreferrer" href="'+nhs+'">NHS England v9.2</a></details>';
  act('carrierInput',()=>openCarrierInput(f,p));
  act('printRisk',()=>printCanRiskReport(f,p));
  act('riskInput',()=>modal('Reference breast risk','<p>Use a fictional reference estimate for lifetime breast risk from age 20. Changes to the family history clear it.</p>'+input('pct','Lifetime risk (%)',p.risk,'number','min="0" max="100" step="any" required')+input('ref','Assessment source and date',p.riskRef||'','text','required'),()=>{p.risk=num('pct');p.riskRef=val('ref');save(false)}));
@@ -358,7 +360,7 @@ function openRelativeEditor(childOnly){
   clearReview();output.replaceChildren();
   try{
    const f=fam(),p=f.people.find(q=>q.id===f.index);
-   const file=calculationPedigree(currentCanRiskInput(f)),model=$('exampleModel').value;
+   const file=prepareCanRiskCalculation(f),model=$('exampleModel').value;
    reviewed={f,p,file,model,scope:workspaceScope};
    $('treeDisclosure').textContent='Calculate '+model+' cancer risk for '+p.name+' in '+f.name+' ('+f.people.length+' people). Kinfield will send the file below to the University of Cambridge at canrisk.org using your CanRisk credential, the service label “kinfield”, and UK cancer rates and mutation frequencies. It includes family links, sex, ages, years of birth, cancer history, and any coded ancestry, genetic tests, pathology and target risk factors in the file. Names and record IDs are replaced with numbered labels. This family health information can still be identifying.';
    $('outgoingFile').textContent=file;$('treeReview').hidden=false;
@@ -370,7 +372,7 @@ function openRelativeEditor(childOnly){
   const token=connectedToken||tokenField.value.trim();
   if(!token&&$('linkedCanRisk').hidden){output.textContent='Enter your CanRisk API token first.';tokenField.focus();return}
   const {f,p,file,model,scope}=review;
-  const current=()=>fam()===f&&scope===workspaceScope&&p===f.people.find(q=>q.id===f.index)&&file===calculationPedigree(currentCanRiskInput(f));
+  const current=()=>fam()===f&&scope===workspaceScope&&p===f.people.find(q=>q.id===f.index)&&file===prepareCanRiskCalculation(f);
   const controller=new AbortController();
   try{
    if(!current())throw Error('The tree changed. Review it again.');
@@ -385,8 +387,10 @@ function openRelativeEditor(childOnly){
    const outcome=data.outcome&&parseRiskReport(data.outcome.report,sent,target);
    if((!carrier&&!outcome)||(outcome&&outcome.disease!==model+' cancer risk'))throw Error('Unexpected model result.');
    for(const report of [carrier,outcome?.report].filter(Boolean))Object.assign(report.pedigree_result[0],{family_id:carrierFamilyId(f),proband_id:p.id});
-   if(carrier)p.carrierReport=carrier;
+   if(carrier){p.canriskCarriers??={};p.canriskCarriers[model]=carrier}
+   else if(p.canriskCarriers)delete p.canriskCarriers[model];
    if(outcome){p.canriskOutcomes??={};p.canriskOutcomes[outcome.disease]=outcome.report}
+   else if(p.canriskOutcomes)delete p.canriskOutcomes[model+' cancer risk'];
    connectedToken=token;save(false);id=p.id;tab='Risk & testing';setView('person',true);render();dialog.close();
   }catch(err){if(err.name!=='AbortError')output.textContent=err.message}
   finally{if(request===controller)request=null;$('exampleModel').disabled=false;$('reviewTree').disabled=false}
@@ -454,12 +458,18 @@ function carrierPanel(f,p){
   else {title=r.status==='negative'?'Targeted negative documented':'Transmission interrupted';detail='A laboratory result excludes the identified familial variant on this line.'}
   return '<div class="record"><b>'+title+'</b><p>'+detail+'</p><small>'+esc(r.variant)+' · '+esc(r.reference)+'</small></div>';
  }).join('');
- let model='<p>No gene-specific model result recorded for '+esc(p.name)+'.</p>';
- if(p.carrierReport){
-  const s=carrierSummary(p.carrierReport);
-  model='<div class="record"><b>'+displayPercent(s.anyPercent)+' · any gene in this model</b><dl class="carrier-genes">'+s.genes.map(row=>'<div><dt>'+esc(row.gene)+'</dt><dd>'+displayPercent(row.percent)+'</dd></div>').join('')+'</dl><small>'+esc(s.version)+' · '+esc(s.timestamp)+'</small>'+s.warnings.map(w=>'<p>Model warning · '+esc(w)+'</p>').join('')+'</div>';
- }
- return (p.carrierReport||Object.keys(p.canriskOutcomes||{}).length?'<button id="printRisk" type="button">Print / save CanRisk report</button>':'')+Object.entries(p.canriskOutcomes||{}).map(([disease,report])=>riskOutcomeHtml({disease,report})).join('')+'<h2>Carrier probability</h2>'+inheritance+'<h3>CanRisk gene probabilities</h3>'+model+'<button class="navlink" id="carrierInput">Add CanRisk result</button>';
+ const reports=carrierEntries(p);
+ const results=reports.map(([label,report])=>carrierResultHtml(label,report)).join('')||'<p>No gene-specific model result recorded for '+esc(p.name)+'.</p>';
+ return (reports.length||Object.keys(p.canriskOutcomes||{}).length?'<button id="printRisk" type="button">Print / save CanRisk report</button>':'')+'<h2>Carrier probability</h2>'+inheritance+'<h3>CanRisk gene probabilities</h3>'+results+'<button class="navlink" id="carrierInput">Add CanRisk result</button>';
+}
+function carrierEntries(p){
+ const entries=Object.entries(p.canriskCarriers||{}).map(([model,report])=>[model[0].toUpperCase()+model.slice(1)+' cancer model',report]);
+ if(p.carrierReport)entries.push(['Model unspecified',p.carrierReport]);
+ return entries;
+}
+function carrierResultHtml(label,report){
+ const s=carrierSummary(report);
+ return '<section class="record"><h4>'+esc(label)+'</h4><b>'+displayPercent(s.anyPercent)+' · any gene in this model</b><dl class="carrier-genes">'+s.genes.map(row=>'<div><dt>'+esc(row.gene)+'</dt><dd>'+displayPercent(row.percent)+'</dd></div>').join('')+'</dl><small>'+esc(s.version)+' · '+esc(s.timestamp)+'</small>'+s.warnings.map(w=>'<p>Model warning · '+esc(w)+'</p>').join('')+'</section>';
 }
 function riskOutcomeHtml({disease,report}){
  const subject=report.pedigree_result[0];
@@ -476,10 +486,8 @@ function printCanRiskReport(f,p){
   '<p>Fictional Kinfield workspace · Individual '+esc(p.id)+'</p>'+
   Object.entries(p.canriskOutcomes||{}).map(([disease,result])=>riskOutcomeHtml({disease,report:result})).join('');
  for(const detail of report.querySelectorAll('details'))detail.open=true;
- if(p.carrierReport){
-  const summary=carrierSummary(p.carrierReport);
-  report.insertAdjacentHTML('beforeend','<h2>Carrier probabilities</h2><table class="outcome-table"><thead><tr><th>Gene</th><th>Probability</th></tr></thead><tbody>'+summary.genes.map(g=>'<tr><td>'+esc(g.gene)+'</td><td>'+displayPercent(g.percent)+'</td></tr>').join('')+'</tbody></table><p>'+esc(summary.version)+' · '+esc(summary.timestamp)+'</p>'+summary.warnings.map(w=>'<p>'+esc(w)+'</p>').join(''));
- }
+ const carriers=carrierEntries(p);
+ if(carriers.length)report.insertAdjacentHTML('beforeend','<h2>Carrier probabilities</h2>'+carriers.map(([label,result])=>carrierResultHtml(label,result)).join(''));
  document.getElementById(report.id)?.remove();document.body.append(report);
  window.addEventListener('afterprint',()=>report.remove(),{once:true});window.print();
 }
@@ -491,7 +499,8 @@ function openCarrierInput(f,p){
   const subject=matchedCanRiskReport(report,f,p).subject;
   const carrier=subject.mutation_probabilties||subject.mutation_probabilities?parseCarrierReport(report,f,p):null;
   if(!outcome&&!carrier)throw Error('No supported risk or carrier results in this report.');
-  if(carrier)p.carrierReport=carrier;
+  if(carrier&&outcome){p.canriskCarriers??={};p.canriskCarriers[outcome.disease.split(' ')[0]]=carrier}
+  else if(carrier)p.carrierReport=carrier;
   if(outcome){p.canriskOutcomes??={};p.canriskOutcomes[outcome.disease]=outcome.report}
   save(false);
  },'Save result');
