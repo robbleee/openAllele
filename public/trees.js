@@ -8,6 +8,20 @@ function openTree(index){
  showingTrees=false;fi=index;id=f.index;tab=f.demoId==='wynne'?'Risk & testing':'History';
  setView('pedigree',true);render();
 }
+function confirmTreeDeletion(trees){
+ const single=trees.length===1;
+ const title=single?'Delete '+trees[0].name+'?':'Delete '+trees.length+' demo trees?';
+ const list=single?'':'<ul>'+trees.map(tree=>'<li>'+esc(tree.name)+'</li>').join('')+'</ul>';
+ const description=single?'This will delete this family tree and its notes from My trees.':'This will delete the following demo trees and their notes from My trees.';
+ modal(title,'<p>'+description+'</p>'+list,()=>{
+  families=families.filter(tree=>!trees.includes(tree));
+  fi=0;id=families[0]?.index||null;save(false);
+ },single?'Delete tree':'Delete '+trees.length+' trees');
+ $('dlg').classList.add('delete-confirmation');
+ $('cancel').textContent=single?'Keep tree':'Keep trees';
+ $('cancel').focus();
+}
+
 function renderTreeLibrary(){
  const home=showingTrees||!families.length;
  document.body.classList.toggle('tree-library',home);
@@ -21,21 +35,17 @@ function renderTreeLibrary(){
   const section=document.createElement('section');section.className='tree-group';
   section.innerHTML='<h2>'+(demo?'Demo trees':'Saved trees')+'</h2><div class="tree-cards"></div>';
   if(demo&&group.length>1){
-   const remove=document.createElement('button');remove.type='button';remove.className='remove-demos';remove.textContent='Remove all demo trees';
+   const remove=document.createElement('button');remove.type='button';remove.className='remove-demos';remove.textContent='Delete all demo trees';
    section.querySelector('h2').append(remove);
-   remove.onclick=()=>modal('Remove '+group.length+' demo trees?','<p>This removes these demo trees, including your edits and notes on them. Your other trees stay in My trees. Earlier saved revisions are retained.</p><ul>'+group.map(x=>'<li>'+esc(x.family.name)+'</li>').join('')+'</ul>',()=>{
-    const demos=new Set(group.map(x=>x.family));families=families.filter(f=>!demos.has(f));fi=0;id=families[0]?.index||null;save(false);
-   },'Remove demo trees');
+   remove.onclick=()=>confirmTreeDeletion(group.map(item=>item.family));
   }
   for(const {family:f,index} of group){
    const total=(f.notes||[]).length+f.people.reduce((n,p)=>n+(p.notes||[]).length,0);
    const card=document.createElement('article');card.className='tree-entry';
-   card.innerHTML='<button type="button" class="open-tree"><strong>'+esc(f.name)+'</strong><span>'+f.people.length+' '+(f.people.length===1?'person':'people')+' · '+total+' '+(total===1?'note':'notes')+'</span><small>Index patient · '+esc(f.people.find(q=>q.id===f.index).name)+'</small></button><button type="button" class="delete-tree">Remove</button>';
+   card.innerHTML='<button type="button" class="open-tree"><strong>'+esc(f.name)+'</strong><span>'+f.people.length+' '+(f.people.length===1?'person':'people')+' · '+total+' '+(total===1?'note':'notes')+'</span><small>Index patient · '+esc(f.people.find(q=>q.id===f.index).name)+'</small></button><button type="button" class="delete-tree">Delete</button>';
    card.querySelector('.open-tree').onclick=()=>openTree(index);
-   card.querySelector('.delete-tree').setAttribute('aria-label','Remove '+f.name);
-   card.querySelector('.delete-tree').onclick=()=>modal('Remove '+f.name+'?','<p>This removes the tree and its notes from your workspace. Earlier saved revisions are retained.</p>',()=>{
-    families.splice(index,1);fi=0;id=families[0]?.index||null;save(false);
-   },'Remove tree');
+   card.querySelector('.delete-tree').setAttribute('aria-label','Delete '+f.name);
+   card.querySelector('.delete-tree').onclick=()=>confirmTreeDeletion([f]);
    section.querySelector('.tree-cards').append(card);
   }
   list.append(section);
