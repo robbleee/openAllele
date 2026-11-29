@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#123e36">
+<title>openAllele · A family history workspace</title>
+<meta name="description" content="Explore a fictional family's cancer history, trace the evidence behind each diagnosis and build a pedigree. Free for everyone to use for noncommercial purposes.">
+<link rel="stylesheet" href="/landing.css"><script src="/landing.js" defer></script>
+</head>
+<body>
+<header class="wrap"><a href="/" class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 10v7M5 22v-5h22v5"/><circle cx="16" cy="6" r="4"/><circle cx="5" cy="26" r="4"/><rect x="23" y="22" width="8" height="8"/></svg>openAllele</a>
+<nav aria-label="Main"><a class="how" href="#walkthrough">How it works</a><a href="https://github.com/robbleee/openAllele">GitHub</a><a class="nav-app" href="/app">Open app</a></nav></header>
+<main>
+<section class="hero wrap">
+<div class="intro"><p class="eyebrow"><span></span> Family history workspace</p>
+<h1>A family history,<br><em>in context.</em></h1>
+<p class="lead">Trace cancer history across generations. Build a family tree, record what each relative has shared, and see which details still need a closer look.</p>
+<a class="button" href="/app">Explore the workspace</a>
+<p class="free">Free for everyone to use noncommercially.</p></div>
+<figure class="plate">
+<figcaption><strong>The Morgan family</strong><span>Fictional pedigree</span></figcaption>
+<div class="tree" aria-label="Select a relative to read their history">
+<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M40 14H72M56 14V30H43V47M56 30H80V47M15 47H43M29 47V65H16V81M29 65H48V81"/></svg>
+<button style="--x:40%;--y:14%" data-id="g" class="female affected">Margaret</button><button style="--x:72%;--y:14%" data-id="h">Peter</button>
+<button style="--x:15%;--y:47%" data-id="f">David</button><button style="--x:43%;--y:47%" data-id="m" class="female affected" aria-pressed="true">Helen</button><button style="--x:80%;--y:47%" data-id="a" class="female affected">Ruth</button>
+<button style="--x:16%;--y:81%" data-id="b">Daniel</button><button style="--x:48%;--y:81%" data-id="s" class="female">Sophie</button></div>
+<div class="readout" aria-live="polite"><b id="relative">Helen, 56</b><span id="history">Breast cancer at 36 · Pathology report</span></div>
+</figure></section>
+<section id="walkthrough" class="walk"><div class="wrap"><p class="eyebrow">Inside the workspace</p><h2>Follow the family record.</h2>
+<div class="steps"><article><span class="sample">Margaret · Helen · Sophie</span><h3>Build the pedigree</h3><p>Add parents, siblings and children. Move between generations to see how each person relates to the rest of the family.</p></article>
+<article><span class="sample">Pathology report · DEMO-P17</span><h3>Trace the evidence</h3><p>Open Helen’s record to see her age at diagnosis and the report behind it. Compare it with her sister Ruth’s family-reported history.</p></article>
+<article><span class="sample">Risk &amp; testing</span><h3>Explore a what-if</h3><p>Change a detail in the what-if calculator and compare testing flags with the original history. Use fictional records to explore how the review works.</p></article></div></div></section>
+<section class="access wrap" id="licensing"><div><p class="eyebrow">Access &amp; licensing</p><h2>Free to explore.</h2></div><div><p>Anyone can use, study, adapt and share openAllele for noncommercial purposes. To use it commercially, obtain a separate licence from haem.io.</p><div class="links"><a href="https://github.com/robbleee/openAllele">View source on GitHub</a><a href="https://haem.io">Contact haem.io</a><a href="/license">Read the licence</a></div></div></section>
+</main><footer class="wrap"><b>openAllele</b><span>Fictional-data demonstration for learning and evaluation.</span></footer>
+</body></html>
