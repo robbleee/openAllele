@@ -64,6 +64,7 @@ function kinshipLabel(f,base,q){
  const byId=key=>f.people.find(member=>member.id===key);
  const term=(female,male,unknown)=>({F:female,M:male}[q.sex]||unknown);
  if(q.id===base.id)return 'Index patient';
+ if(base.canriskTwin&&base.canriskTwin!=='0'&&q.canriskTwin===base.canriskTwin)return term('Identical twin sister','Identical twin brother','Identical twin');
  if(base.parents.includes(q.id))return term('Mother','Father','Parent');
  if(q.parents.includes(base.id))return term('Daughter','Son','Child');
  if(sharedParent(base,q))return term('Sister','Brother','Sibling');
@@ -76,6 +77,63 @@ function kinshipLabel(f,base,q){
  }
  if(q.parents.some(k=>sharedParent(base,byId(k))))return term('Niece','Nephew','Sibling’s child');
  return 'Family member';
+}
+function relativesOf(f,base){
+ const people=new Map(f.people.map(q=>[q.id,q]));
+ const children=new Map(f.people.map(q=>[q.id,[]]));
+ for(const q of f.people)for(const key of q.parents)children.get(key)?.push(q.id);
+ function ancestors(start){
+  const distances=new Map([[start,0]]),queue=[start];
+  for(const key of queue)for(const parent of people.get(key)?.parents||[]){
+   if(!distances.has(parent)){distances.set(parent,distances.get(key)+1);queue.push(parent)}
+  }
+  return distances;
+ }
+ const fromBase=ancestors(base.id);
+ // Record a shortest documented path for connections through a co-parent.
+ const previous=new Map([[base.id,null]]),queue=[base.id];
+ for(const key of queue)for(const next of [...people.get(key).parents,...children.get(key)]){
+  if(!previous.has(next)){previous.set(next,key);queue.push(next)}
+ }
+ function generationTerm(distance,term){
+  if(distance===1)return term;
+  const grand='grand'+term.toLowerCase();
+  if(distance===2)return grand;
+  return (distance===3?'great-':(distance-2)+'× great-')+grand;
+ }
+ function label(q){
+  const short=kinshipLabel(f,base,q);
+  if(short!=='Family member'){
+   if(['Brother','Sister','Sibling'].includes(short)&&q.parents.length===2&&base.parents.length===2&&q.parents.filter(k=>base.parents.includes(k)).length===1)return 'Half-'+short.toLowerCase();
+   return short;
+  }
+  const terms=q.sex==='F'?['mother','daughter']:q.sex==='M'?['father','son']:['parent','child'];
+  const fromPerson=ancestors(q.id);
+  if(fromBase.has(q.id))return generationTerm(fromBase.get(q.id),terms[0]);
+  if(fromPerson.has(base.id))return generationTerm(fromPerson.get(base.id),terms[1]);
+  let best;
+  for(const [key,up] of fromBase){
+   const down=fromPerson.get(key);
+   if(down!==undefined&&(!best||up+down<best.up+best.down))best={up,down};
+  }
+  if(best){
+   const {up,down}=best;
+   if(Math.min(up,down)===1){
+    const term=up>down?({F:'aunt',M:'uncle'}[q.sex]||'parent’s sibling'):({F:'niece',M:'nephew'}[q.sex]||'sibling’s child');
+    const great=Math.max(up,down)-2;
+    return (great===1?'great-':great+'× great-')+term;
+   }
+   const degree=Math.min(up,down)-1,removed=Math.abs(up-down);
+   const order=['','First','Second','Third','Fourth'][degree]||('Degree '+degree);
+   return order+' cousin'+(removed===0?'':removed===1?' once removed':removed===2?' twice removed':' '+removed+' times removed');
+  }
+  const via=people.get(previous.get(q.id));
+  return via?via.name+'’s '+kinshipLabel(f,via,q).toLowerCase():'Relationship not recorded';
+ }
+ return f.people.filter(q=>q.id!==base.id).map(q=>{
+  const relation=label(q);
+  return {person:q,relation:relation[0].toUpperCase()+relation.slice(1)};
+ });
 }
 const nhs='https://www.england.nhs.uk/wp-content/uploads/2018/08/rare-and-inherited-disease-eligibility-criteria-v9.2.pdf';
 const nice='https://www.nice.org.uk/guidance/cg164/chapter/recommendations';
@@ -242,4 +300,4 @@ function matches(f,p,row){
  return qs;
 }
 
-if(typeof module!=='undefined')module.exports={routes,review,pedigreeContext,actionableVariant,cancerSite,examples,suggestedMatch,matches,addRelative,relationshipSlots};
+if(typeof module!=='undefined')module.exports={relativesOf,routes,review,pedigreeContext,actionableVariant,cancerSite,examples,suggestedMatch,matches,addRelative,relationshipSlots};

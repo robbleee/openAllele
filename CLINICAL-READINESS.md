@@ -40,3 +40,9 @@ To enable on-demand computation in a private installation, provision an authoris
 The hosted demo uses an email address and password. Registration opens the account immediately. The address is an unverified account identifier. Passwords are salted and hashed using scrypt. New users can opt in to copy their guest workspace. Email-based recovery is paused. Use fictional pedigrees in this deployment.
 
 Narrative intake builds a pedigree draft in the browser and saves the source text. It records supported explicit diagnoses as family reported. Approximate ages, uncertain diagnoses and ambiguous branches remain available for review. Counsellors can edit relationships and findings after creation. On compatible browsers, individual unresolved statements can also be reviewed with the on-device model.
+
+### Hosted BOADICEA test
+
+With a CanRisk account authorised for this use, make its API token available in the local process environment as `KINFIELD_BWS_TOKEN` and run `npm run canrisk:smoke`. The command posts Cambridge’s published fictional ex1.canrisk2 pedigree to the hosted BOADICEA endpoint using UK settings. It verifies the returned family ID, target ID, model version, timestamp and carrier distribution. Credentials stay in the process environment. The test is independent of the production calculation route.
+
+[CanRisk example pedigrees](https://canrisk.atlassian.net/wiki/spaces/FAQS/pages/44531724/CanRisk+Pedigree+Data+File+Examples) · [Web-service authentication](https://canrisk.atlassian.net/wiki/spaces/FAQS/pages/45940919/About+CanRisk+Web-Services)

@@ -84,3 +84,56 @@ function familyNotes(){
  modal('Notes · '+f.name,noteList(f),()=>{editNote(f);return false},'Add family note');
  bindNotes($('fields'),f);
 }
+
+function loadCanRisk(){
+ let batch=null;
+ modal('Load CanRisk file','<label for="canriskFile">Pedigree text file</label><input id="canriskFile" type="file"><p id="importSummary" role="status">Choose a fictional CanRisk v1–v4 file. Each family will open as a separate tree.</p>',()=>{
+  if(!batch)throw Error('Choose a valid CanRisk file.');
+  const all=[...families,...batch];
+  if(all.length>100||all.reduce((n,f)=>n+f.people.length,0)>1000)throw Error('The import exceeds this workspace’s family or person limit.');
+  if(serverBacked&&(blocked||!workspaceScope))throw Error('Reload your workspace before importing.');
+  if(new Blob([JSON.stringify({families:all,version:revision,scope:workspaceScope})]).size>1024*1024)throw Error('The imported file exceeds the workspace storage limit.');
+  if(!serverBacked)localStorage.setItem('kinfield-v1',JSON.stringify(all));
+  const start=families.length;
+  families=all;treeMode='diagram';openTree(start);save(false);
+ },'Import and open');
+ const chooser=$('canriskFile'),commit=$('commit');
+ commit.disabled=true;
+ // Other dialogs reuse this same submit button.
+ $('dlg').addEventListener('close',()=>{commit.disabled=false},{once:true});
+ chooser.onchange=async()=>{
+  const file=chooser.files[0];batch=null;commit.disabled=true;$('error').textContent='';
+  $('importSummary').textContent='';
+  if(!file)return;
+  try{
+   if(file.size>1024*1024)throw Error('Choose a pedigree file under 1 MiB.');
+   const result=readCanRiskFile(await file.text());
+   if(!chooser.isConnected||!$('dlg').open||chooser.files[0]!==file)return;
+   batch=result;
+   $('importSummary').textContent=result.map(f=>f.code+' · '+f.people.length+' people · target '+f.people.find(p=>p.id===f.index).name).join(' / ');
+   commit.disabled=false;
+  }catch(err){if(chooser.isConnected&&$('dlg').open&&chooser.files[0]===file)$('error').textContent=err.message}
+ };
+}
+function showCanRiskInput(){
+ const f=fam(),data=f.canrisk;
+ modal('Imported CanRisk input','<p>'+esc(data.version)+' · '+esc(f.code)+'</p><p>These are the values from the uploaded file. Kinfield edits are saved in My trees.</p>'+
+  '<details><summary>Target risk factors</summary>'+data.headers.map(h=>'<p>'+esc(h.replace(/^#+/,''))+'</p>').join('')+(data.headers.length?'':'<p>No header risk factors supplied.</p>')+'</details>'+
+  '<label for="sourcePerson">Individual input</label><select id="sourcePerson"></select><dl id="sourceValues"></dl><button id="currentInput" type="button">Save current CanRisk input</button> <button id="sourceDownload" type="button">Download original pedigree</button> <a href="https://www.canrisk.org/canrisk_tool/" target="_blank" rel="noreferrer">Open CanRisk</a>',()=>{},'Done');
+ const source=readCanRiskFile(data.original)[0];
+ $('sourcePerson').innerHTML=opts(source.people.map(p=>[p.id,p.name+' · '+p.id]),source.people.some(p=>p.id===id)?id:source.index);
+ function fields(){
+  const p=source.people.find(q=>q.id===$('sourcePerson').value);
+  $('sourceValues').innerHTML=data.columns.map((name,i)=>'<div><dt>'+esc(name)+'</dt><dd>'+esc(p.canriskValues[i])+'</dd></div>').join('');
+ }
+ fields();$('sourcePerson').onchange=fields;
+ function download(text,suffix){
+  const url=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+  const link=document.createElement('a');link.href=url;link.download=f.code+suffix+'.canrisk.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+ }
+ $('sourceDownload').onclick=()=>download(data.original,'-original');
+ $('currentInput').onclick=()=>{
+  try{download(currentCanRiskInput(f),'-current');$('error').textContent=''}
+  catch(err){$('error').textContent=err.message}
+ };
+}

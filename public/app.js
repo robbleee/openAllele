@@ -66,14 +66,13 @@ function setView(view,move=false){
   if(button.dataset.view===view)button.setAttribute('aria-current','page');
   else button.removeAttribute('aria-current');
  });
- if(move&&phone.matches)window.scrollTo(0,0);
+ if(move){window.scrollTo(0,0);document.querySelector('main > .grid').scrollTop=0}
 }
 setView('pedigree');
 document.querySelectorAll('#mobileNav button').forEach(button=>button.onclick=()=>setView(button.dataset.view,true));
-$('memberPick').onchange=()=>showPerson($('memberPick').value);
+$('memberPick').onchange=()=>showPerson($('memberPick').value,tab==='Relatives'?tab:undefined);
 function showPerson(newId,area=fam().demoId==='wynne'?'Risk & testing':'History'){
  id=newId;tab=area;render();setView('person',true);
- if(!phone.matches&&innerWidth<=850)$('sheet').scrollIntoView({block:'start'});
 }
 function bindSelectors(root){root.querySelectorAll('[data-id]').forEach(el=>el.onclick=()=>showPerson(el.dataset.id,el.dataset.area))}
 function generations(f){
@@ -113,13 +112,72 @@ function tree(){
   bindSelectors($('tree'));return;
  }
  const cardWidth=$('pedigreeCard').clientWidth||document.documentElement.clientWidth-26;
- const width=phone.matches?Math.max(cardWidth,...rows.map(r=>(r?.length||0)*94+28)):Math.max(480,...rows.map(r=>(r?.length||0)*140+35));
- const columns=Math.max(...rows.map(r=>r.length));
- $('tree').style.setProperty('--node-width',Math.min(110,Math.floor((width-40)/columns)-4)+'px');
- if(width>cardWidth+2)$('treeContext').textContent+=' · Scroll sideways for more relatives';
- const height=rows.length*140+24,pos={};
- rows.forEach((r,i)=>{if(!r)return;const grouped=[...r];for(const q of f.people.filter(x=>x.parents.length===2)){const [a,b]=q.parents.map(k=>grouped.findIndex(p=>p.id===k));if(a>=0&&b>a+1)grouped.splice(a+1,0,grouped.splice(b,1)[0])}
- grouped.forEach((p,j)=>pos[p.id]=[25+(width-40)*(j+.5)/r.length,15+i*140])});
+ const mobile=phone.matches;
+ const card=mobile?118:152,step=card+(mobile?14:24),gutter=mobile?31:45;
+ const rowStep=mobile?98:94,nodeHeight=56;
+ const height=(rows.length-1)*rowStep+nodeHeight+24;
+ const positions=new Map(),pos=Object.create(null);
+ const partners=new Map(f.people.map(q=>[q.id,new Set()]));
+ for(const q of f.people){
+  if(q.parents.length===2){
+   const [a,b]=q.parents;partners.get(a).add(b);partners.get(b).add(a);
+  }
+ }
+ // Keep co-parents together and put their siblings on the ancestral side.
+ const clusters=rows.map(row=>{
+  const remaining=new Set(row.map(q=>q.id)),blocks=[];
+  for(const q of row){
+   if(!remaining.delete(q.id))continue;
+   const block=[q];
+   for(const member of block)for(const partner of partners.get(member.id)){
+    if(remaining.delete(partner))block.push(row.find(other=>other.id===partner));
+   }
+   blocks.push(block);
+  }
+  return blocks;
+ });
+ const mean=values=>values.reduce((sum,v)=>sum+v,0)/values.length;
+ function layOut(blocks,anchor){
+  const ranked=blocks.map((block,i)=>{
+   const known=block.map(anchor).filter(Number.isFinite);
+   return {block,target:known.length?mean(known):(i-(blocks.length-1)/2)*step};
+  }).sort((a,b)=>a.target-b.target);
+  // Fit the preferred centres with a minimum gap, moving colliding groups equally.
+  const runs=[];let offset=0;
+  for(const {block,target} of ranked){
+   const centre=offset+(block.length-1)*step/2;
+   runs.push({items:[{block,centre}],shift:target-centre});
+   while(runs.length>1&&runs.at(-2).shift>runs.at(-1).shift){
+    const right=runs.pop(),left=runs.at(-1);
+    left.shift=(left.shift*left.items.length+right.shift*right.items.length)/(left.items.length+right.items.length);
+    left.items.push(...right.items);
+   }
+   offset+=block.length*step+8;
+  }
+  for(const run of runs)for(const {block,centre} of run.items){
+   block.forEach((q,i)=>positions.set(q.id,run.shift+centre+(i-(block.length-1)/2)*step));
+  }
+ }
+ const parentCentre=q=>q.parents.length?mean(q.parents.map(key=>positions.get(key))):NaN;
+ for(const blocks of clusters){
+  if(!blocks)continue;
+  for(const block of blocks)block.sort((a,b)=>(parentCentre(a)-parentCentre(b))||0);
+  layOut(blocks,parentCentre);
+ }
+ // Centre founder couples above the span occupied by their children.
+ const childXs=new Map();
+ for(const q of f.people)for(const key of q.parents){
+  if(!childXs.has(key))childXs.set(key,[]);
+  childXs.get(key).push(positions.get(q.id));
+ }
+ layOut(clusters[0],q=>childXs.has(q.id)?mean(childXs.get(q.id)):positions.get(q.id));
+ const xs=[...positions.values()],min=Math.min(...xs),max=Math.max(...xs);
+ const naturalWidth=max-min+card+gutter+24;
+ const width=Math.max(naturalWidth,mobile?cardWidth:Math.min(cardWidth,800));
+ const left=gutter+card/2+(width-naturalWidth)/2;
+ rows.forEach((row,i)=>row.forEach(q=>pos[q.id]=[left+positions.get(q.id)-min,12+i*rowStep]));
+ $('tree').style.setProperty('--person-width',card+'px');
+ if(mobile&&width>cardWidth+2)$('treeContext').textContent+=' · Scroll sideways for more relatives';
  // Give each sibship its own connector height, including single-parent branches.
  const groups=new Map();
  for(const child of f.people){
@@ -134,22 +192,38 @@ function tree(){
   if(!bands.has(generation))bands.set(generation,[]);
   bands.get(generation).push(group);
  }
- const lines=[];
+ const lines=[],linkMembers=[];
  for(const siblings of bands.values()){
   siblings.forEach(({parents,children},lane)=>{
    const pts=parents.map(key=>pos[key]),kids=children.map(key=>pos[key]);
    const junction=pts.reduce((sum,pt)=>sum+pt[0],0)/pts.length;
-   const top=pts[0][1]+91+lane*12/siblings.length, bottom=kids[0][1]-20+lane*12/siblings.length;
-   const path=[...pts.map(([x,y])=>'M '+x+' '+(y+88)+' V '+top),
+   const top=pts[0][1]+nodeHeight+3+lane*8/siblings.length, bottom=kids[0][1]-15+lane*8/siblings.length;
+   const path=[...pts.map(([x,y])=>'M '+x+' '+(y+nodeHeight)+' V '+top),
     'M '+Math.min(...pts.map(pt=>pt[0]))+' '+top+' H '+Math.max(...pts.map(pt=>pt[0])),
     'M '+junction+' '+top+' V '+bottom,
     'M '+Math.min(junction,...kids.map(pt=>pt[0]))+' '+bottom+' H '+Math.max(junction,...kids.map(pt=>pt[0])),
     ...kids.map(([x,y])=>'M '+x+' '+bottom+' V '+y)];
    const selected=parents.includes(id)||children.includes(id);
-   lines.push('<path stroke-width="'+(selected?2.6:1.4)+'" stroke="'+(selected?'#39745d':'#a4b6ab')+'" d="'+path.join(' ')+'"/>');
+   linkMembers.push([...parents,...children]);
+   lines.push('<path class="family-link '+(selected?'current':'')+'" d="'+path.join(' ')+'"/>');
   });
  }
- $('tree').innerHTML='<div class="canvas"><div class="plot" style="width:'+width+'px;height:'+height+'px"><svg aria-hidden="true"><g fill="none" stroke="#92a99a" stroke-width="1.6">'+lines.join('')+'</g></svg>'+rows.map((_,i)=>'<span class="gen" style="top:'+(33+i*140)+'px">'+(i<4?['I','II','III','IV'][i]:i+1)+'</span>').join('')+f.people.map(p=>{const [x,y]=pos[p.id];return '<button class="person '+(p.notes?.length?'has-note ':'')+(p.id===id?'sel':'')+'" data-id="'+esc(p.id)+'" aria-label="Select '+esc(p.name)+'" aria-pressed="'+(p.id===id)+'" style="left:'+x+'px;top:'+y+'px"><span class="symbol '+(p.id===f.index?'proband':'')+'"><i class="shape '+esc(p.sex)+' '+(p.living?'':'dead ')+(p.diagnoses.length?'affected':'')+'"></i></span><b>'+esc(p.name)+'</b><small class="sites">'+(branchLabel(p)||esc(dxSummary(p)||(p.id===f.index?'Index patient':p.age===null?'Age unknown':(p.living?'Age ':'Died at ')+p.age)))+'</small></button>'}).join('')+'</div></div>';bindSelectors($('tree'));
+ const bandsHtml=rows.map((row,i)=>'<div class="generation-band" style="top:'+(i*rowStep)+'px;height:'+(i===rows.length-1?nodeHeight+24:rowStep)+'px"><span class="gen" aria-label="Generation '+(i+1)+'">'+(['I','II','III','IV','V','VI','VII','VIII','IX','X'][i]||i+1)+'</span></div>').join('');
+ const nodes=f.people.map(p=>{
+  const [x,y]=pos[p.id];
+  const detail=branchLabel(p)||esc(dxSummary(p)||(p.age===null?'Age unknown':(p.living?'Age ':'Died at ')+p.age));
+  return '<button class="person '+(p.notes?.length?'has-note ':'')+(p.id===id?'sel':'')+'" data-id="'+esc(p.id)+'" aria-label="Select '+esc(p.name)+'" title="'+esc(p.name)+' · '+detail+'" aria-pressed="'+(p.id===id)+'" style="left:'+x+'px;top:'+y+'px"><span class="symbol '+(p.id===f.index?'proband':'')+'"><i class="shape '+esc(p.sex)+' '+(p.living?'':'dead ')+(p.diagnoses.length?'affected':'')+'"></i></span><b>'+esc(p.name)+'</b><small class="sites">'+detail+'</small></button>';
+ }).join('');
+ $('tree').innerHTML='<div class="canvas"><div class="plot" style="width:'+width+'px;height:'+height+'px">'+bandsHtml+'<svg aria-hidden="true">'+lines.join('')+'</svg>'+nodes+'</div></div>';
+ bindSelectors($('tree'));
+ const plot=$('tree').querySelector('.plot'),paths=plot.querySelectorAll('.family-link');
+ function trace(member){
+  paths.forEach((path,i)=>path.classList.toggle('traced',linkMembers[i].includes(member)));
+ }
+ plot.onpointerover=event=>trace(event.target.closest('.person')?.dataset.id);
+ plot.onpointerleave=()=>trace();
+ plot.onfocusin=event=>trace(event.target.closest('.person')?.dataset.id);
+ plot.onfocusout=()=>trace();
  const canvas=$('tree').querySelector('.canvas');canvas.dataset.family=String(fi);
  canvas.scrollLeft=previousOffset??Math.max(0,pos[id][0]-cardWidth/2);
 }
@@ -167,10 +241,33 @@ function renderTestingPlan(f){
  bindSelectors(box);
  for(const el of $('tree').querySelectorAll('[data-id]'))if(highlighted.includes(el.dataset.id)){el.classList.add('plan-first');el.setAttribute('aria-label',people.get(el.dataset.id).name+' · testing plan candidate');el.dataset.area='Risk & testing'}
 }
+function renderRelatives(f,p){
+ const panel=$('panel');
+ const relatives=relativesOf(f,p).sort((a,b)=>a.person.name.localeCompare(b.person.name));
+ panel.innerHTML='<div class="relative-heading"><h2>Relatives of '+esc(p.name)+'</h2>'+
+  (relatives.length?'<input type="search" id="relativeFilter" aria-label="Find by name or relationship" placeholder="Find by name or relationship">':'')+
+  '</div><div class="relative-list"></div><p class="relative-empty" role="status"></p>';
+ const list=panel.querySelector('.relative-list'),empty=panel.querySelector('.relative-empty');
+ function filter(query){
+  const matches=relatives.filter(({person,relation})=>(person.name+' '+relation).toLowerCase().includes(query.trim().toLowerCase()));
+  list.innerHTML=matches.map(({person,relation})=>'<button type="button" data-id="'+esc(person.id)+'" data-area="Relatives"><span><b>'+esc(person.name)+'</b><small>'+esc(relation)+'</small></span><span aria-hidden="true">›</span></button>').join('');
+  empty.textContent=matches.length?'':relatives.length?'No matching relatives.':'No other people recorded in this tree.';
+  bindSelectors(list);
+ }
+ filter('');
+ const input=$('relativeFilter');
+ if(input)input.oninput=()=>filter(input.value);
+}
 function render(){
  if(renderTreeLibrary())return;
- const f=fam(),p=person(),context=pedigreeContext(f);$('whatIf').disabled=!f.people.some(q=>q.variant||q.diagnoses.length);$('memberPick').innerHTML=opts(f.people.map(q=>[q.id,q.name]),id);$('familyTitle').textContent=f.name;$('families').innerHTML=opts([...families.map((v,i)=>[String(i),v.name]),['new','New fictional family…']],String(fi));
+ const f=fam(),p=person(),context=pedigreeContext(f);$('canriskInput').hidden=!f.canrisk;$('whatIf').disabled=!f.people.some(q=>q.variant||q.diagnoses.length);$('memberPick').innerHTML=opts(f.people.map(q=>[q.id,q.name]),id);$('familyTitle').textContent=f.name;$('families').innerHTML=opts([...families.map((v,i)=>[String(i),v.name]),['new','New fictional family…']],String(fi));
  $('meta').textContent=f.code+'  /  '+f.people.length+' family members  /  Index patient: '+f.people.find(q=>q.id===f.index).name;
+ const nameCounts=new Map();
+ for(const member of f.people)nameCounts.set(member.name,(nameCounts.get(member.name)||0)+1);
+ $('familyNames').replaceChildren(...f.people.map((member,i)=>{
+  const name=nameCounts.get(member.name)>1?member.name+' · '+(i+1):member.name;
+  return new Option(name,name);
+ }));
  tree();renderDraftReview(f);renderTestingPlan(f);const pending=f.people.flatMap(q=>q.diagnoses.filter(d=>d.source==='Family reported').map(d=>[q,d]));
  $('reviewCount').textContent=pending.length+' family-reported';$('queue').innerHTML=pending.map(([q,d])=>'<button class="list" data-id="'+esc(q.id)+'"><span><b>'+esc(q.name)+'</b> · '+esc(d.site)+' cancer'+(d.age!==null?' at '+d.age:'')+'</span><span class="badge rust">Review source</span></button>').join('')||'<p class="pad">No family-reported diagnoses awaiting review.</p>';$('queue').innerHTML+='<details class="pad"><summary>Testing review for all '+f.people.length+' relatives</summary>'+f.people.map(q=>'<button class="list" data-id="'+esc(q.id)+'" data-area="Risk &amp; testing"><b>'+esc(q.name)+'</b><span>'+esc(routes(f,q,context).map(r=>r.code).join(' · '))+'</span></button>').join('')+'</details>';bindSelectors($('queue'));
  $('personHeader').innerHTML='<div class="selectedbar"><small>'+esc(p.id===f.index?'Index patient':kinshipLabel(f,f.people.find(q=>q.id===f.index),p)+' of '+f.people.find(q=>q.id===f.index).name)+'</small><h2>'+esc(p.name)+'</h2><div class="row"><span>'+({F:'Female',M:'Male',U:'Sex unknown'}[p.sex])+' · '+(p.age===null?'Age unknown':esc(p.age)+' years')+(p.living?'':' · Deceased')+'</span><button id="editPerson" class="navlink">Edit</button><button type="button" id="addChild">Add child</button></div></div>';act('editPerson',editPerson);act('addChild',()=>openRelativeEditor(true));
@@ -183,7 +280,7 @@ function render(){
    $('personHeader').insertAdjacentHTML('beforeend','<button type="button" class="navlink" id="removeDraftPerson">Remove person</button>');act('removeDraftPerson',()=>removeDraftPerson(f,p));
   }
  }
- $('tabs').innerHTML=['History','Risk & testing','Review','Notes'].map(t=>'<button class="'+(t===tab?'active':'')+'" aria-pressed="'+(t===tab)+'">'+t+'</button>').join('');[...$('tabs').children].forEach(b=>b.onclick=()=>{tab=b.textContent;render()});
+ $('tabs').innerHTML=['History','Relatives','Risk & testing','Review','Notes'].map(t=>'<button class="'+(t===tab?'active':'')+'" aria-pressed="'+(t===tab)+'">'+t+'</button>').join('');[...$('tabs').children].forEach(b=>b.onclick=()=>{tab=b.textContent;render()});
  if(tab==='History'){
  $('panel').innerHTML='<div class="sectitle"><h2>Diagnoses</h2><button id="addDx">Add diagnosis</button></div>'+ (p.diagnoses.map((d,i)=>'<div class="record"><b>'+esc(d.site)+' cancer</b><p>'+(d.age===null?'Age at diagnosis unknown':'Diagnosed at age '+d.age)+'</p><span class="badge '+(d.source==='Family reported'?'rust':'')+'">'+esc(d.source)+'</span> <button data-dx="'+i+'">Edit evidence</button>'+(d.ref?'<p><small>Reference · '+esc(d.ref)+'</small></p>':'')+'</div>').join('')||'<p class="record sub">'+(p.historyStatus==='unaffected'?'Personal history reviewed: no cancer reported.':'Personal cancer history unconfirmed.')+'</p>')+'<h3>Germline result</h3><p>'+esc(p.variant||'No documented familial variant for this person.')+'</p>'+(p.variant?'<small>'+esc(p.variantClass||'Unreviewed')+(p.labRef?' · '+esc(p.labRef):'')+'</small><br>':'')+'<button class="navlink" id="variant">Edit lab evidence</button>';
  const details=(f.historyDrafts||[]).flatMap(d=>d.pending.filter(x=>x.person===p.id));
@@ -197,6 +294,8 @@ function render(){
   ()=>{const finding=val('variantText'),classification=val('vclass'),reference=val('labRef');
    if(classification!=='unreviewed'&&(!finding||!reference))throw Error('Enter the finding and original laboratory reference.');
    Object.assign(p,{variant:finding,variantClass:classification,labRef:reference,familialKey:val('familialKey'),dominant:!!finding&&val('inherit')==='ad'});save()}));
+ }else if(tab==='Relatives'){
+  renderRelatives(f,p);
  }else if(tab==='Risk & testing'){
  const hasRisk=p.risk!==null&&p.risk!==undefined;
  $('panel').innerHTML=carrierPanel(f,p)+'<h2>Cancer risk</h2><div class="record">'+(hasRisk?'<b>'+p.risk+'% · '+riskBand(p.risk)+'</b><p>Breast cancer lifetime risk from age 20.</p><small>'+esc(p.riskRef||'Fictional example estimate')+' · NICE CG164</small>':'<p>No validated numerical estimate recorded.</p>')+'</div>'+((p.sex==='F'&&!p.diagnoses.length&&p.living)?'<button id="riskInput" class="navlink">Enter reference breast risk</button>':'')+'<h3>Testing indications</h3>'+routes(f,p).map(r=>'<div class="record"><b>'+esc(r.code)+'</b><p>'+esc(r.reason)+'</p></div>').join('')+'<details><summary>Coverage and guidance</summary><p>Native review supports selected NHS England indications. Any cancer site can be recorded. Absolute cancer risks and carrier probabilities need a validated model. The breast band uses lifetime risk from age 20 only.</p><a target="_blank" rel="noreferrer" href="'+nice+'">NICE CG164</a> · <a target="_blank" rel="noreferrer" href="'+nhs+'">NHS England v9.2</a></details>';
@@ -233,7 +332,19 @@ function openRelativeEditor(childOnly){
  $('rel').onchange=toggle;toggle();
 }
 
-act('myTrees',showTrees);act('createTree',createTree);act('familyNotes',familyNotes);
+act('canriskExample',()=>{
+ modal('Test CanRisk API','<p>Run Cambridge’s published fictional example with UK model settings. The result belongs to the example family.</p><button id="runExample" type="button">Calculate example</button><div id="exampleOutput" role="status"></div>',()=>{},'Close');
+ act('runExample',async()=>{
+  const button=$('runExample'),output=$('exampleOutput');button.disabled=true;output.textContent='Calculating…';
+  try{
+   const response=await fetch('/api/canrisk-example',{method:'POST',headers:{'X-Kinfield-Example':'1'}});
+   const result=await response.json();if(!response.ok)throw Error(result.error);
+   const summary=carrierSummary(result);
+   output.innerHTML='<h3>Example carrier probabilities</h3><dl class="carrier-genes">'+summary.genes.map(g=>'<div><dt>'+esc(g.gene)+'</dt><dd>'+displayPercent(g.percent)+'</dd></div>').join('')+'</dl><small>'+esc(summary.version)+' · '+esc(summary.timestamp)+'</small>'+summary.warnings.map(w=>'<p>'+esc(w)+'</p>').join('')+'<p><a href="https://canrisk.org/" target="_blank" rel="noreferrer">Calculated by CanRisk</a></p>';
+  }catch(err){output.textContent=err.message}finally{button.disabled=false}
+ });
+});
+act('loadCanRisk',loadCanRisk);act('canriskInput',showCanRiskInput);act('myTrees',showTrees);act('createTree',createTree);act('familyNotes',familyNotes);
 $('families').onchange=e=>{if(e.target.value==='new'){render();createTree()}else openTree(Number(e.target.value))};
 act('intake',()=>openHistoryIntake());
 act('downloadAssessment',async()=>{
@@ -300,3 +411,87 @@ function openCarrierInput(f,p){
   }catch(err){error.textContent=err.message}finally{btn.disabled=false}
  });
 }
+
+// Keep the diagram and clinical review independently accessible on desktop.
+(function desktopWorkspace(){
+ const desktop=matchMedia('(min-width:701px)');
+ const grid=document.querySelector('main > .grid');
+ const reviewCard=$('reviewCard');
+ function arrange(){
+  const boxes=[$('draftReview'),$('testingPlan')];
+  const anchor=desktop.matches?$('queue'):$('tree');
+  anchor.before(...boxes);
+  if(!reviewCard.dataset.topic)reviewCard.dataset.topic='sources';
+ }
+ arrange();
+ desktop.addEventListener('change',arrange);
+ for(const button of reviewCard.querySelectorAll('[data-topic]')){
+  button.onclick=()=>{
+   reviewCard.dataset.topic=button.dataset.topic;
+   for(const item of button.parentNode.children)item.setAttribute('aria-pressed',String(item===button));
+  };
+ }
+ $('findMember').oninput=event=>{
+  const options=Array.from($('familyNames').options);
+  const index=options.findIndex(option=>option.value===event.target.value);
+  if(index!==-1){event.target.value='';showPerson(fam().people[index].id);$('memberPick').focus()}
+ };
+
+ // Long records and forms expose their named destinations directly.
+ const jumps=[];
+ function addJump(getRegion,insert){
+  const label=document.createElement('label');
+  label.className='section-jump';label.hidden=true;label.textContent='Go to';
+  const select=document.createElement('select');label.append(select);insert(label);
+  let targets=[];
+  select.onchange=()=>{
+   const target=targets[select.selectedIndex-1];
+   if(target){
+    const region=getRegion();
+    region.scrollTop+=target.getBoundingClientRect().top-region.getBoundingClientRect().top-6;
+    if(target.matches('label[for]'))target.control?.focus({preventScroll:true});
+   }
+   select.selectedIndex=0;
+  };
+  jumps.push(()=>{
+   const region=getRegion();
+   if(!desktop.matches||!region.clientHeight){label.hidden=true;return}
+   const available=region.clientHeight+(label.hidden?0:label.offsetHeight+6);
+   label.hidden=region.scrollHeight<=available+1;
+   if(label.hidden)return;
+   const nodes=region.querySelectorAll('h1,h2,h3,summary,label[for],.record>b,.record>strong,.focus-row strong,.list b,.open-tree strong,.check,.actions button,#testingPlan article button,dt,.note-entry p,p.source-excerpt');
+   targets=Array.from(nodes).filter(el=>el.checkVisibility()&&el.textContent.trim());
+   const names=targets.map(el=>el.textContent.trim().replace(/\s+/g,' ').slice(0,90));
+   const key=JSON.stringify(names);
+   if(key!==select.dataset.items){
+    select.replaceChildren(new Option('Choose a section…',''),...names.map((name,i)=>new Option(name,String(i))));
+    select.dataset.items=key;
+   }
+   if(!targets.length)label.hidden=true;
+  });
+ }
+ addJump(()=>$('treeLibrary').hidden?grid:$('treeLibrary'),el=>grid.before(el));
+ for(const dialog of document.querySelectorAll('dialog')){
+  const content=document.createElement('div');
+  content.className='dialog-content';content.append(...dialog.childNodes);dialog.append(content);
+  addJump(()=>content,el=>content.before(el));
+ }
+ let frame;
+ function refresh(){
+  cancelAnimationFrame(frame);
+  frame=requestAnimationFrame(()=>{
+   const plot=$('tree').querySelector('.plot');
+   if(desktop.matches&&plot?.offsetWidth&&$('tree').clientHeight){
+    const scale=Math.min(1,(grid.clientWidth-4)/plot.offsetWidth,($('tree').clientHeight-2)/plot.offsetHeight);
+    plot.style.setProperty('--desktop-tree-scale',String(Math.max(.01,scale)));
+   }
+   jumps.forEach(update=>update());
+  });
+ }
+ new MutationObserver(changes=>{
+  if(changes.some(change=>!change.target.closest?.('.section-jump')))refresh();
+ }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-topic','open','hidden','data-view','class']});
+ new ResizeObserver(refresh).observe(grid);
+ window.addEventListener('resize',refresh);
+ refresh();
+})();

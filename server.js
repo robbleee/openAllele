@@ -10,7 +10,7 @@ const args=process.argv.slice(2);
 const port=Number(process.env.PORT||args[args.indexOf('--port')+1])||3000;
 const {engineUrl,calculateCarrier}=require('./lib/carrier-engine');
 const accounts=require('./lib/accounts');
-const assets=new Map([['/history-draft.js',['history-draft.js','text/javascript']],['/trees.js',['trees.js','text/javascript']],['/account.js',['account.js','text/javascript']],['/intake.js',['intake.js','text/javascript']],['/intake-ui.js',['intake-ui.js','text/javascript']],['/testing-plan.js',['testing-plan.js','text/javascript']],['/carrier.js',['carrier.js','text/javascript']],['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
+const assets=new Map([['/canrisk-file.js',['canrisk-file.js','text/javascript']],['/history-draft.js',['history-draft.js','text/javascript']],['/trees.js',['trees.js','text/javascript']],['/account.js',['account.js','text/javascript']],['/intake.js',['intake.js','text/javascript']],['/intake-ui.js',['intake-ui.js','text/javascript']],['/testing-plan.js',['testing-plan.js','text/javascript']],['/carrier.js',['carrier.js','text/javascript']],['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
 const json=(res,status,obj)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(obj));
 async function workspace(req,res,url){
   if(!db)return json(res,503,{error:'Database unavailable'});
@@ -61,6 +61,28 @@ async function workspace(req,res,url){
   const same=await db.query('SELECT version FROM kinfield_workspaces WHERE session_hash=$1 AND version=$2 AND families=$3::jsonb',[key,body.version+1,data]);
   return same.rowCount?json(res,200,same.rows[0]):json(res,409,{error:'A newer version exists'});
 }
+// Hosted testing uses a fixed public Cambridge example. No request body is forwarded.
+const {calculateExample}=require('./scripts/check-canrisk-api');
+let exampleRun=null,exampleResult=null;
+async function canTestExample(req){
+ if(!process.env.KINFIELD_BWS_TOKEN)return false;
+ if(db){
+  const account=await accounts.identity(db,req);
+  return !!account&&accounts.hash(account.workspace_key)===process.env.KINFIELD_BWS_TESTER;
+ }
+ return !process.env.DYNO&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+}
+async function hostedExample(req,res){
+ if(req.method!=='POST')return json(res,405,{error:'Use POST.'});
+ if(req.headers['x-kinfield-example']!=='1'||!await canTestExample(req))return json(res,403,{error:'This workspace is not enabled for hosted testing.'});
+ if(exampleResult&&Date.now()-exampleResult.time<60000)return json(res,200,exampleResult.report);
+ try{
+  exampleRun??=calculateExample().finally(()=>{exampleRun=null});
+  const report=await exampleRun;
+  exampleResult={time:Date.now(),report};
+  return json(res,200,report);
+ }catch{return json(res,502,{error:'Cambridge did not return a verified example result.'})}
+}
 http.createServer(async(req,res)=>{
  try{
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -69,11 +91,13 @@ http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   if(url.pathname==='/api/account'||url.pathname.startsWith('/api/account/'))return await accounts.authRoute(db,req,res,url,json);
   if(['/api/workspace','/api/assessment'].includes(url.pathname))return await workspace(req,res,url);
+  if(url.pathname==='/api/canrisk-example')return await hostedExample(req,res);
   if(url.pathname==='/api/carrier')return await calculateCarrier(req,res,json);
   const asset=assets.get(url.pathname);
   if(!asset||!['GET','HEAD'].includes(req.method)){res.writeHead(404).end();return}
   let data=fs.readFileSync(path.join(__dirname,'public',asset[0]));
   if(url.pathname==='/'&&engineUrl())data=data.toString().replace('<main>','<main data-carrier-engine>');
+  if(url.pathname==='/'&&await canTestExample(req))data=data.toString().replace('id="canriskExample" hidden','id="canriskExample"');
   if(url.pathname==='/'&&db)data=data.toString().replace('<html lang="en-GB">','<html lang="en-GB" data-storage="postgres">');
   res.writeHead(200,{'Content-Type':asset[1]+'; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
   res.end(req.method==='HEAD'?undefined:data);
