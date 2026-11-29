@@ -302,8 +302,8 @@ function tree(){
  const nodes=f.people.map(p=>{
   const [x,y]=pos[p.id];
   const detail=branchLabel(p)||esc(dxSummary(p)||(p.age===null?'Age unknown':(p.living?'Age ':'Died at ')+p.age));
-  const symbol=symbols.get(p.id),label=esc(p.name+' · '+symbol.description);
-  return '<button class="person '+(p.notes?.length?'has-note ':'')+(p.id===id?'sel':'')+'" data-id="'+esc(p.id)+'" aria-label="Select '+label+'" title="'+label+'" aria-pressed="'+(p.id===id)+'" style="left:'+x+'px;top:'+y+'px"><span class="symbol '+(p.id===f.index?'proband':'')+'">'+symbol.html+'</span><b>'+esc(p.name)+'</b><small class="sites">'+detail+'</small></button>';
+  const symbol=symbols.get(p.id),label=esc(p.name+(p.id===f.index?' · Index patient':'')+' · '+symbol.description);
+  return '<button class="person '+(p.notes?.length?'has-note ':'')+(p.id===id?'sel':'')+'" data-id="'+esc(p.id)+'" aria-label="Select '+label+'" title="'+label+'" aria-pressed="'+(p.id===id)+'" style="left:'+x+'px;top:'+y+'px"><span class="symbol">'+(p.id===f.index?'<i class="index-arrow" aria-hidden="true"></i>':'')+symbol.html+'</span><b>'+esc(p.name)+'</b><small class="sites">'+detail+'</small></button>';
  }).join('');
  $('tree').innerHTML='<div class="canvas"><div class="plot" style="width:'+width+'px;height:'+height+'px">'+bandsHtml+'<svg aria-hidden="true">'+lines.join('')+'</svg>'+nodes+'</div></div>';
  bindSelectors($('tree'));
@@ -520,7 +520,7 @@ function openRelativeEditor(childOnly){
   }
   $('canriskTitle').textContent=tree?'Calculate with CanRisk':'Connect your CanRisk account';
   dialog.showModal();
-  if(tree&&serverBacked&&!accountEmail){$('reviewTree').hidden=true;output.textContent='Sign in to your Kinfield account to calculate this pedigree.'}
+  if(tree&&serverBacked&&!accountEmail){$('reviewTree').hidden=true;output.textContent='Sign in to your openAllele account to calculate this pedigree.'}
  }
  act('canriskExample',()=>openConnection(false));
  act('calculateTree',()=>openConnection(true));
@@ -546,11 +546,11 @@ function openRelativeEditor(childOnly){
    const settings=requestedSettings();
    if(!['Other','UK'].includes(settings.cancerRates)&&/^##ethnicity=(?!unknown(?:$|;)|NA$).+/im.test(file))throw Error('Cambridge requires UK incidence when a UK ethnicity risk factor is specified. Review the selected country and target factors.');
    reviewed={f,p,file,disclosures,model,settings,scope:workspaceScope};
-   $('treeDisclosure').textContent='Calculate '+model+' cancer risk for '+p.name+' in '+f.name+' ('+f.people.length+' people). Kinfield will send the file below to the University of Cambridge at canrisk.org using your CanRisk credential, the service label “kinfield”, and the settings shown below. It includes family links, sex, ages, years of birth, cancer history, and any coded ancestry, genetic tests, pathology and target risk factors in the file. Names and record IDs are replaced with numbered labels. This family health information can still be identifying.';
+   $('treeDisclosure').textContent='Calculate '+model+' cancer risk for '+p.name+' in '+f.name+' ('+f.people.length+' people). openAllele will send the file below to the University of Cambridge at canrisk.org using your CanRisk credential, the service label “kinfield”, and the settings shown below. It includes family links, sex, ages, years of birth, cancer history, and any coded ancestry, genetic tests, pathology and target risk factors in the file. Names and record IDs are replaced with numbered labels. This family health information can still be identifying.';
    $('reviewSettings').textContent='Requested incidence: '+settings.cancerRates+'. Mutation frequencies: UK (Cambridge can apply the Ashkenazi population for this pedigree). Mutation-search sensitivities: '+describeSensitivities(settings.sensitivities,true)+'.';
    $('modelDisclosures').replaceChildren(...disclosures.map(note=>{const item=document.createElement('li');item.textContent=note;return item}));
    $('reviewExcluded').hidden=!excludedDiagnoses.length;
-   $('reviewExcluded').textContent='History kept in Kinfield and excluded from this model: '+excludedDiagnoses.slice(0,3).join(', ')+(excludedDiagnoses.length>3?' and '+(excludedDiagnoses.length-3)+' more.':'.');
+   $('reviewExcluded').textContent='History kept in openAllele and excluded from this model: '+excludedDiagnoses.slice(0,3).join(', ')+(excludedDiagnoses.length>3?' and '+(excludedDiagnoses.length-3)+' more.':'.');
    $('modelDifferences').hidden=!disclosures.length;$('modelDifferences').open=!!f.fraternalTwinPairs?.length;
    $('modelDifferenceSummary').textContent='Model assumptions and exclusions ('+disclosures.length+')';
    $('outgoingFile').textContent=file;$('calcSetup').hidden=true;$('treeReview').hidden=false;dialog.scrollTop=0;$('confirmTree').focus({preventScroll:true});
@@ -627,7 +627,7 @@ act('downloadAssessment',async()=>{
   const report=await res.json();
   if(report.revision!==expected||revision!==expected||flushing||pending)throw Error('The workspace changed. Reload before exporting.');
   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
-  const link=document.createElement('a');link.href=url;link.download='kinfield-assessment-v'+expected+'.json';link.click();
+  const link=document.createElement('a');link.href=url;link.download='openAllele-assessment-v'+expected+'.json';link.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
   status.textContent='Exported revision '+expected+' · '+report.ruleset+'.';
  }catch(err){status.textContent=err.message}finally{button.disabled=false}
@@ -728,7 +728,7 @@ function calculationSettingsHtml(p){
 function printCanRiskReport(f,p){
  const report=document.createElement('article');report.id='printCanRiskReport';
  report.innerHTML='<h1>CanRisk results</h1><p>'+esc(f.name)+' · '+esc(f.code)+'</p><h2>'+esc(p.name)+'</h2>'+
-  '<p>Fictional Kinfield workspace · Individual '+esc(p.id)+'</p>'+
+  '<p>Fictional openAllele workspace · Individual '+esc(p.id)+'</p>'+
   Object.entries(p.canriskOutcomes||{}).map(([disease,result])=>riskOutcomeHtml({disease,report:result})).join('')+calculationSettingsHtml(p);
  for(const detail of report.querySelectorAll('details'))detail.open=true;
  const carriers=carrierEntries(p);

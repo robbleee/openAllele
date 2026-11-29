@@ -68,7 +68,7 @@ function readCanRiskFile(text){
   const reported=genes.filter(k=>cell(k)!=='0:0'&&cell(k)!=='0').map(k=>k+' '+cell(k));
   const variant=reported.length?'CanRisk input · '+reported.join(', '):'';
   current.people.push({id,name,sex:cell('Sex'),age,parents,diagnoses,living:cell('Dead')==='0',variant,risk:null,canriskTwin:cell('MZtwin'),canriskValues:values});
-  if(current.people.length>250||trees.size>100)fail('File exceeds Kinfield workspace limits.');
+  if(current.people.length>250||trees.size>100)fail('File exceeds openAllele workspace limits.');
  }
  if(!trees.size)throw Error('The file contains no pedigree records.');
  for(const f of trees.values()){
@@ -289,7 +289,7 @@ function setCanRiskIndividualField(f,p,key,value){
 }
 if(typeof module!=='undefined')module.exports.setCanRiskIndividualField=setCanRiskIndividualField;
 
-const fraternalTwinDisclosure='CanRisk encodes identical twin groups only. The file includes the recorded parent links. Fraternal twin relationships stay in Kinfield and are omitted from the CanRisk file.';
+const fraternalTwinDisclosure='CanRisk encodes identical twin groups only. The file includes the recorded parent links. Fraternal twin relationships stay in openAllele and are omitted from the CanRisk file.';
 function reviewCanRiskCalculation(savedFamily,targetId=savedFamily.index){
  const supplement=typeof module!=='undefined'?require('./demo-canrisk').demoCalculationInputs:demoCalculationInputs;
  const {family:f,disclosures,geneTests,unaffected}=supplement(savedFamily);
@@ -333,7 +333,7 @@ function reviewCanRiskCalculation(savedFamily,targetId=savedFamily.index){
    return false;
   });
  }
- if(omitted.length)disclosures.push('CanRisk models breast, ovarian, prostate and pancreatic family history. The following diagnoses stay in Kinfield and are excluded from this calculation: '+omitted.join('; ')+'.');
+ if(omitted.length)disclosures.push('CanRisk models breast, ovarian, prostate and pancreatic family history. The following diagnoses stay in openAllele and are excluded from this calculation: '+omitted.join('; ')+'.');
  if(targetId!==f.index){
   const headers=target.canriskFactorHeaders??[];
   if(!Array.isArray(headers)||headers.some(h=>typeof h!=='string'||!/^##[A-Za-z_]+=[^\r\n]*$/.test(h)))throw Error('Review the selected person’s risk factors.');

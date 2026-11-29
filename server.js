@@ -76,11 +76,11 @@ function localExample(req){
 async function hostedCalculation(req,res,tree=false){
  if(req.method!=='POST')return json(res,405,{error:'Use POST.'});
  res.setHeader('Cache-Control','no-store');
- if(tree?req.headers['x-kinfield-confirm']!=='send-reviewed-pedigree':req.headers['x-kinfield-example']!=='1')return json(res,403,{error:'Review and confirm the calculation in Kinfield.'});
+ if(tree?req.headers['x-kinfield-confirm']!=='send-reviewed-pedigree':req.headers['x-kinfield-example']!=='1')return json(res,403,{error:'Review and confirm the calculation in openAllele.'});
  let savedToken=null;
  if(!localExample(req)){
   const account=db&&await accounts.identity(db,req);
-  if(!account||req.headers['x-kinfield-scope']!==accounts.hash('scope:'+account.workspace_key))return json(res,403,{error:'Sign in to your Kinfield workspace.'});
+  if(!account||req.headers['x-kinfield-scope']!==accounts.hash('scope:'+account.workspace_key))return json(res,403,{error:'Sign in to your openAllele workspace.'});
   savedToken=accountCanRiskToken(account);
  }
  const match=/^Token ([a-zA-Z0-9_-]{20,200})$/.exec(req.headers.authorization||'');

@@ -1,6 +1,6 @@
 'use strict';
 
-// Authored inputs for the fictional cases distributed with Kinfield. Keep the
+// Authored inputs for the fictional cases distributed with openAllele. Keep the
 // encounter year fixed so that reopening an unchanged case reproduces its input.
 function demoCalculationInputs(input){
  const family=structuredClone(input),disclosures=[],geneTests=new Map(),unaffected=[];

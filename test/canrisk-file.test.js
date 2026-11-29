@@ -54,7 +54,7 @@ test('changing a target factor preserves unrelated fields and original model inp
  assert.throws(()=>updateCanRiskFactor([], 'PRS_BC','alpha=3, zscore=1'));
  assert.deepEqual(updateCanRiskFactor(f.canrisk.headers,'BMI',''),['##Parity=0']);
 });
-test('native Kinfield trees export model fields and preserve both parental roles',()=>{
+test('native openAllele trees export model fields and preserve both parental roles',()=>{
  const {setCanRiskIndividualField}=require('../public/canrisk-file');
  const f={code:'KF-0123456789AB',index:'daughter',people:[
   {id:'dad',name:'Dad',sex:'M',age:60,living:true,variant:'',parents:[],diagnoses:[]},

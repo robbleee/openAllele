@@ -38,7 +38,7 @@ test('explicit fraternal twin pairs persist, share parent changes and stay out o
  assert.throws(()=>setFraternalTwin(f,alex,robin.id),/same recorded parents/);
  assert.deepEqual(f.fraternalTwinPairs,[['Alex','Sam']]);
  const reviewed=reviewCanRiskCalculation(f),[sent]=readCanRiskFile(reviewed.file);
- assert.ok(reviewed.disclosures.some(text=>text.includes('Fraternal twin relationships stay in Kinfield')));
+ assert.ok(reviewed.disclosures.some(text=>text.includes('Fraternal twin relationships stay in openAllele')));
  assert.deepEqual(sent.people[0].parents,sent.people[1].parents);
  assert.ok(sent.people.every(p=>p.canriskTwin==='0'));
  const invalid=structuredClone(f);invalid.people[1].parents=[];

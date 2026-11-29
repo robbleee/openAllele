@@ -19,7 +19,7 @@ function configureAccount(email){
    title.textContent='Your account';fields.textContent='Signed in as '+email;submit.textContent='Sign out';return;
   }
   const register=stage==='register';
-  title.textContent=register?'Create your Kinfield account':'Sign in to Kinfield';
+  title.textContent=register?'Create your openAllele account':'Sign in to openAllele';
   for(const button of modeButtons)button.setAttribute('aria-pressed',String(button.dataset.mode===stage));
   fields.innerHTML=input('loginEmail','Email address',address,'email','name="email" required maxlength="254" autocomplete="username" autocapitalize="none"')+
    input('accountPassword',register?'Create a password':'Password','','password','name="password" required maxlength="256" autocomplete="'+(register?'new-password':'current-password')+'" '+(register?'minlength="15" aria-describedby="passwordHint"':''))+

@@ -175,7 +175,7 @@ function editCanRiskFactors(f,target=f.people.find(p=>p.id===f.index),done=showC
    $('factorEntry').innerHTML=select('factorValue',label,choices,selected||(current?'review':''))+
     (current&&!selected?'<p>The existing description needs a standard category before it can be sent to Cambridge.</p>':'');
    const source=current&&!selected?current:target.canriskEthnicitySource;
-   if(source)$('factorEntry').insertAdjacentHTML('beforeend','<details><summary>Original description in Kinfield</summary><p>'+esc(source)+'</p></details>');
+   if(source)$('factorEntry').insertAdjacentHTML('beforeend','<details><summary>Original description in openAllele</summary><p>'+esc(source)+'</p></details>');
   }else if(type.includes(' ')){
    const choices=[['','Unspecified'],...type.split(' ').map(v=>[v,({Y:'Yes',N:key==='MHT_use'?'Never':'No',F:'Former use',E:'Current oestrogen-only',C:'Current combined or other'})[v]||v])];
    if(current&&!choices.some(([v])=>v===current))choices.push([current,current]);
