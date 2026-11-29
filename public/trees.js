@@ -87,8 +87,8 @@ function familyNotes(){
 
 function loadCanRisk(){
  let batch=null;
- modal('Load CanRisk file','<label for="canriskFile">Pedigree text file</label><input id="canriskFile" type="file"><p id="importSummary" role="status">Choose a fictional CanRisk v1–v4 file. Each family will open as a separate tree.</p>',()=>{
-  if(!batch)throw Error('Choose a valid CanRisk file.');
+ modal('Load pedigree file','<label for="canriskFile">Pedigree text file</label><input id="canriskFile" type="file"><p id="importSummary" role="status">Choose a fictional CanRisk v1–v4 or BOADICEA 2.0 / 4.0 text file. Each family will open as a separate tree.</p>',()=>{
+  if(!batch)throw Error('Choose a valid pedigree file.');
   const all=[...families,...batch];
   if(all.length>100||all.reduce((n,f)=>n+f.people.length,0)>1000)throw Error('The import exceeds this workspace’s family or person limit.');
   if(serverBacked&&(blocked||!workspaceScope))throw Error('Reload your workspace before importing.');
@@ -107,10 +107,10 @@ function loadCanRisk(){
   if(!file)return;
   try{
    if(file.size>1024*1024)throw Error('Choose a pedigree file under 1 MiB.');
-   const result=readCanRiskFile(await file.text());
+   const result=readPedigreeUpload(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer()));
    if(!chooser.isConnected||!$('dlg').open||chooser.files[0]!==file)return;
    batch=result;
-   $('importSummary').textContent=result.map(f=>f.code+' · '+f.people.length+' people · target '+f.people.find(p=>p.id===f.index).name).join(' / ');
+   $('importSummary').textContent=result.map(f=>(f.canrisk.legacy?'BOADICEA '+f.canrisk.legacy.version+' · ':'')+f.code+' · '+f.people.length+' people · target '+f.people.find(p=>p.id===f.index).name).join(' / ');
    commit.disabled=false;
   }catch(err){if(chooser.isConnected&&$('dlg').open&&chooser.files[0]===file)$('error').textContent=err.message}
  };
@@ -118,6 +118,7 @@ function loadCanRisk(){
 function showCanRiskInput(){
  const f=fam(),data=canRiskData(f);
  modal('CanRisk input','<p>'+esc(data.version)+' · '+esc(f.code)+'</p><p>Individual inputs below show current model values. Save current CanRisk input to include your pedigree and target risk-factor edits.</p>'+
+  (f.fraternalTwinPairs?.length?'<p>'+esc(fraternalTwinDisclosure)+'</p>':'')+
   '<button type="button" id="editFactors">Edit target risk factors</button><details><summary>Current target risk factors</summary>'+data.headers.map(h=>'<p>'+esc(h.replace(/^#+/,''))+'</p>').join('')+(data.headers.length?'':'<p>No header risk factors supplied.</p>')+'</details>'+
   '<label for="sourcePerson">Individual input</label><select id="sourcePerson"></select><button id="editModelPerson" type="button">Edit individual inputs</button><dl id="sourceValues"></dl><button id="currentInput" type="button">Save current CanRisk input</button> <button id="sourceDownload" type="button">Download original pedigree</button> <a href="https://www.canrisk.org/canrisk_tool/" target="_blank" rel="noreferrer">Open CanRisk</a>',()=>{},'Done');
  act('editFactors',()=>editCanRiskFactors(f));
@@ -131,32 +132,51 @@ function showCanRiskInput(){
  }
  fields();$('sourcePerson').onchange=fields;
  act('editModelPerson',()=>editModelPerson(f,f.people.find(p=>p.id===$('sourcePerson').value),source));
- function download(text,suffix){
+ function download(text,suffix,extension='.canrisk.txt'){
   const url=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
-  const link=document.createElement('a');link.href=url;link.download=f.code+suffix+'.canrisk.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const link=document.createElement('a');link.href=url;link.download=f.code+suffix+extension;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
  }
- $('sourceDownload').onclick=()=>download(data.original,'-original');
+ if(data.legacy)$('sourceDownload').textContent='Download original BOADICEA family';
+ $('sourceDownload').onclick=()=>data.legacy?download(data.legacy.source,'-original','.bwa.txt'):download(data.original,'-original');
  $('currentInput').onclick=()=>{
   try{download(currentCanRiskInput(f),'-current');$('error').textContent=''}
   catch(err){$('error').textContent=err.message}
  };
 }
 
-function editCanRiskFactors(f){
+function editCanRiskFactors(f,target=f.people.find(p=>p.id===f.index),done=showCanRiskInput){
  const settings=canRiskData(f);
+ const isIndex=target.id===f.index;
+ const existing=isIndex?settings.headers:target.canriskFactorHeaders||[];
  const version=Number(settings.version.match(/CanRisk\s+(\d+)/i)[1]);
- const available=canRiskFactors.filter(([key])=>version>=3||!['Stratus','Volpara','Ethnicity','PRS_PC'].includes(key));
- modal('Target risk factors',select('factorKey','Risk factor',available.map(([key,label])=>[key,label]),available[0][0])+
+ const available=canRiskFactorsForVersion(version);
+ modal('Risk factors · '+target.name,select('factorKey','Risk factor',available.map(([key,label])=>[key,label]),available[0][0])+
   '<div id="factorEntry"></div><p class="account-hint">Leave the value empty to remove this factor from the exported input.</p>',()=>{
-  const headers=updateCanRiskFactor(settings.headers,val('factorKey'),val('factorValue'));
-  f.canrisk={...settings,headers};
-  save();showCanRiskInput();return false;
+  const key=val('factorKey');
+  const headers=updateCanRiskFactor(existing,key,val('factorValue'));
+  if(JSON.stringify([...headers].sort())!==JSON.stringify([...existing].sort())){
+   if(key==='Ethnicity'){
+    const previous=existing.find(h=>h.toLowerCase().startsWith('##ethnicity='))?.slice('##ethnicity='.length);
+    if(previous&&!codedCanRiskEthnicity(previous))target.canriskEthnicitySource=previous;
+   }
+   if(isIndex)f.canrisk={...settings,headers};else target.canriskFactorHeaders=headers;
+   clearPersonResults(target);save(false);
+  }
+  done();return false;
  },'Save factor');
  function pick(){
   const [key,label,type]=available.find(row=>row[0]===val('factorKey'));
   const prefix='##'+key.toLowerCase()+'=';
-  const current=settings.headers.find(line=>line.toLowerCase().startsWith(prefix))?.slice(prefix.length)||'';
-  if(type.includes(' ')){
+  const current=existing.find(line=>line.toLowerCase().startsWith(prefix))?.slice(prefix.length)||'';
+  if(type==='ethnicity'){
+   const selected=codedCanRiskEthnicity(current);
+   const choices=[['','Unspecified'],...canRiskEthnicityValues.map(v=>[v,v==='NA'?'Not available':v.replace(';',' · ').replace(', please describe','')])];
+   if(current&&!selected)choices.unshift(['review','Choose a standard category']);
+   $('factorEntry').innerHTML=select('factorValue',label,choices,selected||(current?'review':''))+
+    (current&&!selected?'<p>The existing description needs a standard category before it can be sent to Cambridge.</p>':'');
+   const source=current&&!selected?current:target.canriskEthnicitySource;
+   if(source)$('factorEntry').insertAdjacentHTML('beforeend','<details><summary>Original description in Kinfield</summary><p>'+esc(source)+'</p></details>');
+  }else if(type.includes(' ')){
    const choices=[['','Unspecified'],...type.split(' ').map(v=>[v,({Y:'Yes',N:key==='MHT_use'?'Never':'No',F:'Former use',E:'Current oestrogen-only',C:'Current combined or other'})[v]||v])];
    if(current&&!choices.some(([v])=>v===current))choices.push([current,current]);
    $('factorEntry').innerHTML=select('factorValue',label,choices,current);
@@ -172,11 +192,18 @@ function editModelPerson(f,p,source){
  const columns=canRiskData(f).columns,original=source.people.find(q=>q.id===p.id);
  const choices=columns.filter(k=>/^(yob|ashkn|mztwin|BRCA[12]|PALB2|ATM|CHEK2|BARD1|RAD51[CD]|BRIP1|HOXB13|ER:PR:HER2:CK14:CK56)$/i.test(k));
  const labels={yob:'Year of birth',ashkn:'Ashkenazi ancestry',mztwin:'Identical twin group','er:pr:her2:ck14:ck56':'Tumour pathology'};
- modal('Model inputs · '+p.name,select('individualField','Field',choices.map(k=>[k,labels[k.toLowerCase()]||k]),choices[0])+'<div id="individualEntry"></div>',()=>{
+ const mapping=p.canriskLabMapping;
+ const reviewed=!!(p.labRef||p.familialKey||p.variantClass&&p.variantClass!=='unreviewed');
+ const finding=reviewed?'<p><b>Laboratory finding</b> · '+esc(p.variant)+'<br>'+esc(p.variantClass)+' · '+esc(p.labRef)+'</p>':'';
+ const status=mapping?'<p>'+esc(mapping.evidence===canRiskLabEvidence(p)?'Confirmed model test':'Evidence changed · review this mapping')+' · '+esc(mapping.gene)+' '+esc(mapping.code)+'</p><button type="button" id="unlinkCanRiskTest">Remove model mapping</button>':'';
+ modal('Model inputs · '+p.name,finding+status+select('individualField','Field',choices.map(k=>[k,labels[k.toLowerCase()]||k]),mapping?.gene||choices[0])+'<div id="individualEntry"></div>',()=>{
   const key=val('individualField');
   const value=key.toLowerCase()==='er:pr:her2:ck14:ck56'?Array.from($('individualEntry').querySelectorAll('select'),e=>e.value).join(':'):val('individualValue');
-  setCanRiskIndividualField(f,p,key,value);save();showCanRiskInput();return false;
+  if($('confirmLabTest'))reconcileCanRiskLabTest(f,p,key,value,$('confirmLabTest').checked);
+  else setCanRiskIndividualField(f,p,key,value);
+  save();showCanRiskInput();return false;
  },'Save input');
+ act('unlinkCanRiskTest',()=>{delete p.canriskLabMapping;save();editModelPerson(f,p,source)});
  function pick(){
   const key=val('individualField'),type=key.toLowerCase(),value=modelPersonValues(columns,original,p)[columns.indexOf(key)];
   const choice=(pairs)=>select('individualValue',labels[type]||key,pairs,value);
@@ -190,8 +217,13 @@ function editModelPerson(f,p,source){
    if(type==='hoxb13')options.push(['T:HET','Direct test · heterozygous'],['T:HOM','Direct test · homozygous'],['T:N','Direct test · negative']);
    else for(const [code,name] of [['S','Mutation search'],['T','Direct test']])options.push([code+':P',name+' · positive'],[code+':N',name+' · negative']);
    html=choice(options);
+   if(reviewed&&['pathogenic','likely-pathogenic','negative'].includes(p.variantClass)){
+    html+='<label><input id="confirmLabTest" type="checkbox" required> I checked the laboratory report and confirm that this gene, test method and result describe the recorded finding'+(type==='hoxb13'?' for the HOXB13 p.Gly84Glu variant':'')+'.</label>';
+    if(mapping&&mapping.gene!==key)html+='<p>This will replace the confirmed mapping for '+esc(mapping.gene)+'.</p>';
+   }else if(reviewed)html+='<p>Mapping requires a reviewed pathogenic, likely pathogenic or negative laboratory finding.</p>';
   }
   $('individualEntry').innerHTML=html;
+  if($('confirmLabTest'))$('individualValue').onchange=()=>{$('confirmLabTest').checked=false};
  }
  $('individualField').onchange=pick;pick();
 }

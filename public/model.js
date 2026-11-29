@@ -59,12 +59,54 @@ function griffithsFamily(){
   makePerson('sian','Siân','F',15,['lowri'])
  ]};
 }
+function recordedModelValue(f,p,name){
+ const columns=Array.isArray(f.canrisk?.columns)?f.canrisk.columns:[];
+ const index=columns.findIndex(key=>typeof key==='string'&&key.toLowerCase()===name.toLowerCase());
+ return p.canriskEdits?.[columns[index]||name]??p.canriskValues?.[index];
+}
+function recordedBirthYear(f,p){
+ const year=recordedModelValue(f,p,'Yob');
+ return /^[1-9]\d{3}$/.test(year)?String(year):null;
+}
+function fraternalTwinOf(f,p){
+ const pair=f.fraternalTwinPairs?.find(ids=>ids.includes(p.id));
+ return pair?f.people.find(q=>q.id!==p.id&&pair.includes(q.id)):null;
+}
+function fraternalPairError(f,a,b){
+ if(!a||!b||a===b)return 'Choose two different people in this family.';
+ if([a,b].some(p=>[p.canriskTwin,recordedModelValue(f,p,'MZtwin')].some(code=>code&&code!=='0')))return 'Review the recorded identical twin group first.';
+ if(a.parents.length!==b.parents.length||a.parents.some(id=>!b.parents.includes(id)))return 'Review their biological parents. Both twins must have the same recorded parents.';
+ const yearA=recordedBirthYear(f,a),yearB=recordedBirthYear(f,b);
+ if(yearA&&yearB&&yearA!==yearB)return 'The twins have different recorded years of birth.';
+ return '';
+}
+function setFraternalTwin(f,p,mateId){
+ const existing=fraternalTwinOf(f,p);
+ if(mateId===existing?.id||!mateId&&!existing)return;
+ const pairs=(f.fraternalTwinPairs||[]).filter(pair=>!pair.includes(p.id));
+ if(mateId){
+  const mate=f.people.find(q=>q.id===mateId),error=fraternalPairError(f,p,mate);
+  if(error)throw Error(error);
+  if(pairs.some(pair=>pair.includes(mateId)))throw Error('This person already has a recorded fraternal twin.');
+  pairs.push([p.id,mateId].sort());
+ }
+ if(pairs.length)f.fraternalTwinPairs=pairs;else delete f.fraternalTwinPairs;
+}
+function identicalTwinOf(f,p){
+ const code=p.canriskTwin;
+ if(!/^[1-9A]$/.test(code))return null;
+ const members=f.people.filter(q=>q.canriskTwin===code);
+ if(members.length!==2)return null;
+ const twin=members.find(q=>q.id!==p.id);
+ return twin&&p.sex===twin.sex&&p.parents.length===twin.parents.length&&p.parents.every(id=>twin.parents.includes(id))?twin:null;
+}
 function kinshipLabel(f,base,q){
  const sharedParent=(a,b)=>a.id!==b.id&&a.parents.some(key=>b.parents.includes(key));
  const byId=key=>f.people.find(member=>member.id===key);
  const term=(female,male,unknown)=>({F:female,M:male}[q.sex]||unknown);
  if(q.id===base.id)return 'Index patient';
- if(base.canriskTwin&&base.canriskTwin!=='0'&&q.canriskTwin===base.canriskTwin)return term('Identical twin sister','Identical twin brother','Identical twin');
+ if(identicalTwinOf(f,base)?.id===q.id)return term('Identical twin sister','Identical twin brother','Identical twin');
+ if(fraternalTwinOf(f,base)?.id===q.id)return term('Fraternal twin sister','Fraternal twin brother','Fraternal twin');
  if(base.parents.includes(q.id))return term('Mother','Father','Parent');
  if(q.parents.includes(base.id))return term('Daughter','Son','Child');
  if(sharedParent(base,q))return term('Sister','Brother','Sibling');
@@ -272,7 +314,7 @@ function review(f,p,context=pedigreeContext(f)){
 const relationshipSlots={mother:'F',father:'M',sister:'F',brother:'M',daughter:'F',son:'M',child:'U','maternal aunt':'F','maternal uncle':'M','paternal aunt':'F','paternal uncle':'M','maternal grandmother':'F','maternal grandfather':'M','paternal grandmother':'F','paternal grandfather':'M'};
 function addRelative(f,base,rel,name){
  const newP=(sex,label,parents=[])=>{const q=makePerson(crypto.randomUUID(),label,sex,null,parents);f.people.push(q);return q};
- const parent=(p,sex)=>{let q=f.people.find(x=>p.parents.includes(x.id)&&x.sex===sex);if(!q){if(p.parents.length>=2)throw Error('Review existing parents before adding this relationship.');q=newP(sex,'Unnamed '+(sex==='F'?'mother':'father'));p.parents.push(q.id)}return q};
+ const parent=(p,sex)=>{let q=f.people.find(x=>p.parents.includes(x.id)&&x.sex===sex);if(!q){if(p.parents.length>=2)throw Error('Review existing parents before adding this relationship.');q=newP(sex,'Unnamed '+(sex==='F'?'mother':'father'));p.parents.push(q.id);const twin=fraternalTwinOf(f,p);if(twin)twin.parents=[...p.parents]}return q};
  if(rel==='mother'||rel==='father'){const q=parent(base,relationshipSlots[rel]);if(name)q.name=name;return q}
  if(rel.includes(' ')){
   const [side,kind]=rel.split(' '),via=parent(base,side==='maternal'?'F':'M');
@@ -300,4 +342,4 @@ function matches(f,p,row){
  return qs;
 }
 
-if(typeof module!=='undefined')module.exports={relativesOf,routes,review,pedigreeContext,actionableVariant,cancerSite,examples,suggestedMatch,matches,addRelative,relationshipSlots};
+if(typeof module!=='undefined')module.exports={relativesOf,routes,review,pedigreeContext,actionableVariant,cancerSite,examples,suggestedMatch,matches,addRelative,relationshipSlots,fraternalTwinOf,fraternalPairError,setFraternalTwin,recordedBirthYear};

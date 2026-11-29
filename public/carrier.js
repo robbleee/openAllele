@@ -88,7 +88,7 @@ function parseCarrierReport(report,family,person) {
  const {subject,warnings}=matchedCanRiskReport(report,family,person);
  const fail=message=>{throw Error(message)};
  const rows=subject.mutation_probabilties??subject.mutation_probabilities;
- const allowed=['BRCA1','BRCA2','PALB2','ATM','CHEK2','BARD1','RAD51C','RAD51D','BRIP1','HOXB13','no mutation'];
+ const allowed=['BRCA1','BRCA2','PALB2','ATM','CHEK2','BARD1','RAD51C','RAD51D','BRIP1','HOXB13','HOXB13_hom','HOXB13_het','no mutation'];
  const values={};
  if (!Array.isArray(rows)||rows.length<2||rows.length>allowed.length) fail('No complete carrier distribution in this result.');
  for (const row of rows) {
@@ -98,6 +98,7 @@ function parseCarrierReport(report,family,person) {
     Math.abs(value.percent-value.decimal*100)>0.051) fail('Invalid or duplicate gene probability.');
   values[gene]=value.decimal;
  }
+ if(Object.hasOwn(values,'HOXB13_hom')!==Object.hasOwn(values,'HOXB13_het')||(Object.hasOwn(values,'HOXB13')&&Object.hasOwn(values,'HOXB13_het')))fail('Inconsistent HOXB13 genotype probabilities.');
  if (!Object.hasOwn(values,'no mutation')||Math.abs(Object.values(values).reduce((a,b)=>a+b,0)-1)>0.00001)
   fail('Carrier probabilities are incomplete or do not total 100%.');
  // Store only the matched carrier output, excluding unrelated subjects and risk data.
@@ -105,6 +106,9 @@ function parseCarrierReport(report,family,person) {
   pedigree_result:[{family_id:carrierFamilyId(family),proband_id:person.id,mutation_probabilties:rows.map(row=>{
    const [gene]=Object.keys(row);return {[gene]:{decimal:row[gene].decimal,percent:row[gene].percent}};
   })}]};
+}
+function carrierCategoryLabel(key){
+ return ({HOXB13_hom:'HOXB13 · homozygous',HOXB13_het:'HOXB13 · heterozygous'})[key]||key;
 }
 function carrierSummary(report) {
  const genes=Object.assign({},...report.pedigree_result[0].mutation_probabilties);

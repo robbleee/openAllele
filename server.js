@@ -10,7 +10,7 @@ const args=process.argv.slice(2);
 const port=Number(process.env.PORT||args[args.indexOf('--port')+1])||3000;
 const {engineUrl,calculateCarrier}=require('./lib/carrier-engine');
 const accounts=require('./lib/accounts');
-const assets=new Map([['/canrisk-file.js',['canrisk-file.js','text/javascript']],['/history-draft.js',['history-draft.js','text/javascript']],['/trees.js',['trees.js','text/javascript']],['/account.js',['account.js','text/javascript']],['/intake.js',['intake.js','text/javascript']],['/intake-ui.js',['intake-ui.js','text/javascript']],['/testing-plan.js',['testing-plan.js','text/javascript']],['/carrier.js',['carrier.js','text/javascript']],['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
+const assets=new Map([['/canrisk-settings.js',['canrisk-settings.js','text/javascript']],['/boadicea-file.js',['boadicea-file.js','text/javascript']],['/demo-canrisk.js',['demo-canrisk.js','text/javascript']],['/canrisk-file.js',['canrisk-file.js','text/javascript']],['/history-draft.js',['history-draft.js','text/javascript']],['/trees.js',['trees.js','text/javascript']],['/account.js',['account.js','text/javascript']],['/intake.js',['intake.js','text/javascript']],['/intake-ui.js',['intake-ui.js','text/javascript']],['/testing-plan.js',['testing-plan.js','text/javascript']],['/carrier.js',['carrier.js','text/javascript']],['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
 const json=(res,status,obj)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(obj));
 function accountCanRiskToken(account){
  if(!account)return null;
@@ -66,8 +66,9 @@ async function workspace(req,res,url){
   return same.rowCount?json(res,200,same.rows[0]):json(res,409,{error:'A newer version exists'});
 }
 // Hosted calculations accept only the canonical file reviewed in the client.
+const {canRiskRequestedSettings}=require('./public/canrisk-settings');
 const {calculationPedigree}=require('./public/canrisk-file');
-const {calculatePedigree}=require('./lib/hosted-canrisk');
+const {calculatePedigree,modelEndpoints}=require('./lib/hosted-canrisk');
 const {calculateExample}=require('./scripts/check-canrisk-api');
 function localExample(req){
  return !db&&!process.env.DYNO&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
@@ -86,18 +87,22 @@ async function hostedCalculation(req,res,tree=false){
  const token=req.headers.authorization?match?.[1]:savedToken;
  if(!token)return json(res,401,{error:'Connect your own CanRisk account first.'});
  const model=req.headers['x-kinfield-model']||'breast';
- if(!['breast','ovarian'].includes(model))return json(res,422,{error:'Select a supported model.'});
- let file;
+ if(!modelEndpoints.has(model))return json(res,422,{error:'Select a supported model.'});
+ let file,options;
  if(tree){
+  try{options=canRiskRequestedSettings(model,JSON.parse(req.headers['x-kinfield-settings']||'{}'))}
+  catch{return json(res,422,{error:'Review the cancer incidence and gene sensitivity settings.'})}
   if(req.headers['content-type']!=='text/plain')return json(res,415,{error:'A reviewed pedigree is required.'});
   const chunks=[];let size=0;
   for await(const chunk of req){size+=chunk.length;if(size>100000)return json(res,413,{error:'The pedigree exceeds the 100 kB limit.'});chunks.push(chunk)}
   file=Buffer.concat(chunks).toString();
   try{if(calculationPedigree(file)!==file)throw Error()}catch{return json(res,422,{error:'Review the de-identified pedigree before sending.'})}
  }
- try{return json(res,200,tree?await calculatePedigree(token,model,file):await calculateExample(token,model))}
+ try{return json(res,200,tree?await calculatePedigree(token,model,file,'kinfield',options):await calculateExample(token,model))}
  catch(err){
-  if([401,403].includes(err.status))return json(res,401,{error:'Cambridge declined this token. Connect your CanRisk account again.'});
+  if(err.status===403)return json(res,403,{error:'CanRisk declined access to the '+model+' model. Check model permissions for your Cambridge account.'});
+  if(err.status===401)return json(res,401,{error:'Cambridge declined this token. Connect your CanRisk account again.'});
+  if(err.userMessage)return json(res,err.status,{error:err.userMessage});
   if(err.status===400||err.status===422)return json(res,422,{error:'CanRisk declined the pedigree. Check the target’s eligibility, ages, years of birth and model inputs.'});
   return json(res,502,{error:'Cambridge did not return a verified result. Please try again.'});
  }

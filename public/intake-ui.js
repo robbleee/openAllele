@@ -88,15 +88,22 @@ function showDraftSources(f){
   reviewHistoryIntake(f,base,detail.raw,rows,updated=>{updated.historyDrafts[i].pending.splice(j,1);families[fi]=updated;save()});
  };
 }
-function editDraftLinks(f,p){
- const descendants=new Set([p.id]);
+function editBiologicalParents(f,p){
+ const twin=fraternalTwinOf(f,p),members=twin?[p,twin]:[p];
+ const descendants=new Set(members.map(q=>q.id));
  let size=0;
  while(size!==descendants.size){size=descendants.size;for(const q of f.people)if(q.parents.some(id=>descendants.has(id)))descendants.add(q.id)}
- const options=[['','Unspecified'],...f.people.filter(q=>!descendants.has(q.id)).map(q=>[q.id,q.name])];
- modal('Biological parents of '+p.name,select('parentOne','First parent',options,p.parents[0]||'')+select('parentTwo','Second parent',options,p.parents[1]||''),()=>{
+ const candidates=f.people.filter(q=>!descendants.has(q.id));
+ const nameCounts=new Map();
+ for(const q of candidates)nameCounts.set(q.name,(nameCounts.get(q.name)||0)+1);
+ const options=[['','Unspecified'],...candidates.map(q=>[q.id,nameCounts.get(q.name)>1?q.name+' · '+q.id:q.name])];
+ modal('Biological parents of '+p.name,(twin?'<p>These parent links apply to both recorded twins, '+esc(p.name)+' and '+esc(twin.name)+'.</p>':'')+select('parentOne','First parent',options,p.parents[0]||'')+select('parentTwo','Second parent',options,p.parents[1]||''),()=>{
   const ids=[val('parentOne'),val('parentTwo')].filter(Boolean);
   if(new Set(ids).size!==ids.length)throw Error('Choose two different parents.');
-  p.parents=ids;if(ids.length){delete p.draftRelation;delete p.draftAnchor}save();
+  if(ids.some(id=>!candidates.some(q=>q.id===id)))throw Error('Choose a parent from the available family members.');
+  if(ids.length===p.parents.length&&ids.every(id=>p.parents.includes(id)))return;
+  for(const q of members){q.parents=[...ids];if(ids.length){delete q.draftRelation;delete q.draftAnchor}}
+  save();
  });
 }
 function placeDraftRelative(f,p){
@@ -105,6 +112,7 @@ function placeDraftRelative(f,p){
   const side=val('draftSide');if(!side)throw Error('Choose a side.');
   const next=structuredClone(f),member=next.people.find(q=>q.id===p.id),anchor=next.people.find(q=>q.id===p.draftAnchor);
   if(!anchor)throw Error('Choose biological parents in the person editor.');
+  if(fraternalTwinOf(next,member))throw Error('Use Edit biological parents to place both recorded twins together.');
   const rel=side+' '+p.draftRelation;
   if(rel.includes('grand')&&matches(next,anchor,{rel}).length)throw Error('This grandparent position is occupied. Review the existing parent links.');
   if(member.parents.length||next.people.some(q=>q.parents.includes(member.id)))throw Error('This person already has biological links. Use Edit biological parents to review them.');
@@ -119,6 +127,7 @@ function placeDraftRelative(f,p){
 }
 function removeDraftPerson(f,p){
  modal('Remove '+p.name+'?','<p>This removes the person, their diagnoses and notes, and unlinks them from their children. The original source history is retained.</p>',()=>{
+  setFraternalTwin(f,p,'');
   f.people=f.people.filter(q=>q.id!==p.id);
   for(const q of f.people){q.parents=q.parents.filter(k=>k!==p.id);if(q.draftAnchor===p.id){delete q.draftAnchor}}
   for(const d of f.historyDrafts){if(d.base===p.id)d.base=f.index;for(const item of d.pending)if(item.person===p.id)delete item.person}

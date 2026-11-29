@@ -60,7 +60,11 @@ async function start(){
   render();
  }catch{$('notice').textContent='Could not load the database. Reload the page to retry.'}
 }
-function save(invalidate=true){if(invalidate)for(const q of fam().people){q.risk=null;delete q.riskRef;delete q.ai;delete q.carrierReport;delete q.canriskCarriers;delete q.canriskOutcomes}if(serverBacked){pending=structuredClone(families);void flush();render();return}try{localStorage.setItem('kinfield-v1',JSON.stringify(families))}catch{$('notice').textContent='Browser storage unavailable. Changes last for this session.'}render()}
+function clearPersonResults(p){
+ p.risk=null;
+ for(const key of ['riskRef','ai','carrierReport','canriskCarriers','canriskOutcomes','canriskRuns'])delete p[key];
+}
+function save(invalidate=true){if(invalidate)fam().people.forEach(clearPersonResults);if(serverBacked){pending=structuredClone(families);void flush();render();return}try{localStorage.setItem('kinfield-v1',JSON.stringify(families))}catch{$('notice').textContent='Browser storage unavailable. Changes last for this session.'}render()}
 const phone=matchMedia('(max-width:700px)');
 function setView(view,move=false){
  document.body.dataset.view=view;
@@ -84,6 +88,45 @@ function generations(f){
  for(let i=0;i<f.people.length;i++)for(const p of f.people)if(p.parents.length){const d=Math.max(g.get(p.id),...p.parents.map(k=>g.get(k)+1));g.set(p.id,d);for(const k of p.parents)g.set(k,d-1)}
  return g;
 }
+const overviewFamilies=new WeakSet();
+function centreOnMember(member,focusNode=false){
+ id=member;overviewFamilies.delete(fam());render();
+ if(focusNode){
+  const node=$('tree').querySelector('.person.sel');
+  if(node)node.focus({preventScroll:true});
+ }
+}
+act('diagramOverview',()=>{
+ if(overviewFamilies.has(fam()))overviewFamilies.delete(fam());else overviewFamilies.add(fam());
+ tree();renderTestingPlan(fam());
+});
+$('diagramCentre').onchange=e=>centreOnMember(e.target.value);
+function fitDesktopDiagram(plot,availableWidth,availableHeight){
+ const scale=Math.min(1,availableWidth/plot.offsetWidth,availableHeight/plot.offsetHeight);
+ const large=scale<.82,canvas=plot.parentElement,nav=$('diagramNavigation');
+ if(nav.hidden===large)nav.hidden=!large;
+ const readable=large&&!overviewFamilies.has(fam());
+ canvas.classList.toggle('readable-diagram',readable);
+ plot.style.setProperty('--desktop-tree-scale',String(readable?1:Math.max(.01,scale)));
+ const toggle=$('diagramOverview'),label=readable?'Whole tree':'Return to selected person';
+ if(toggle.textContent!==label)toggle.textContent=label;
+ if(!readable)return;
+ const target=plot.querySelector('.person:focus')||plot.querySelector('.person.sel');
+ if(!target)return;
+ function origin(visible,total,centre){
+  if(total<=visible)return (visible-total)/2;
+  return Math.max(visible-total,Math.min(0,visible/2-centre));
+ }
+ plot.style.setProperty('--diagram-x',origin(canvas.clientWidth,plot.offsetWidth,target.offsetLeft)+'px');
+ plot.style.setProperty('--diagram-y',origin(canvas.clientHeight,plot.offsetHeight,target.offsetTop+target.offsetHeight/2)+'px');
+}
+const pedigreeCancers={
+ breast:['Breast','#e99b47'],contralateral:['Contralateral breast','#df8cba'],ovarian:['Ovarian','#338360'],
+ prostate:['Prostate','#c74c49'],pancreatic:['Pancreatic','#4782b9'],other:['Other cancer','#998579']
+};
+function pedigreeCancer(d){
+ return ({bc1:'breast',bc2:'contralateral',oc:'ovarian',pro:'prostate',pan:'pancreatic'})[canRiskDiagnosisColumn(d)]||'other';
+}
 function tree(){
  const priorCanvas=$('tree').querySelector('.canvas');
  const previousOffset=priorCanvas?.dataset.family===String(fi)?priorCanvas.scrollLeft:null;
@@ -92,7 +135,29 @@ function tree(){
  for(const mode of ['diagram','focus','list'])$(mode+'Mode').setAttribute('aria-pressed',String(mode===treeMode));
  const relationship=kinshipLabel(f,index,selected);
  $('treeContext').textContent=selected.name+' · '+relationship+(selected===index?'':' of '+index.name);
- const dxSummary=q=>q.diagnoses.map(d=>d.site+(d.age===null?' (age unknown)':' at '+d.age)).join(' / ');
+ const dxSummary=q=>q.diagnoses.map(d=>(pedigreeCancer(d)==='contralateral'?'Contralateral breast':d.site)+(d.age===null?' (age unknown)':' at '+d.age)).join(' / ');
+ const seenCancers=new Set(),symbols=new Map(),twins=new Map(),identical=new Set();
+ let anyDates=false;
+ for(const q of f.people){
+  const types=[...new Set(q.diagnoses.map(pedigreeCancer))];
+  const hasDates=Number.isInteger(q.age)&&q.age>0&&recordedBirthYear(f,q);
+  if(hasDates)anyDates=true;
+  const mz=identicalTwinOf(f,q),twin=mz||fraternalTwinOf(f,q);
+  if(mz)identical.add(q.id);
+  if(twin)twins.set(q.id,twin.id);
+  for(const type of types)seenCancers.add(type);
+  const sectors=types.map((type,i)=>pedigreeCancers[type][1]+' '+(100*i/types.length)+'% '+(100*(i+1)/types.length)+'%');
+  const colour=types.length===1?pedigreeCancers[types[0]][1]:'conic-gradient('+sectors.join(',')+')';
+  const fill=sectors.length?' style="background:'+colour+'"':'';
+  const description=[q.sex==='F'?'Female':q.sex==='M'?'Male':'Sex unknown',q.living?'':'Deceased',dxSummary(q),
+   hasDates?'Age and year of birth recorded':'',twin?(mz?'Identical':'Fraternal')+' twin of '+twin.name:''].filter(Boolean).join(' · ');
+  symbols.set(q.id,{description,html:'<i aria-hidden="true" class="shape '+esc(q.sex)+(q.living?'':' dead')+(hasDates?' dates-complete':'')+'"'+fill+'></i>'});
+ }
+ $('notationKey').innerHTML=Object.entries(pedigreeCancers).filter(([type])=>seenCancers.has(type)).map(([,values])=>'<span><i class="shape" style="background:'+values[1]+'"></i>'+values[0]+'</span>').join('')+
+  (anyDates?'<span><i class="shape dates-complete"></i>Age and birth year recorded</span>':'')+
+  (identical.size?'<span><svg class="twin-key" viewBox="0 0 20 14" aria-hidden="true"><path d="M1 13 10 2 19 13 M5 8H15"/></svg>Identical twins</span>':'')+
+  (f.fraternalTwinPairs?.length?'<span><svg class="twin-key" viewBox="0 0 20 14" aria-hidden="true"><path d="M1 13 10 2 19 13"/></svg>Fraternal twins</span>':'')+
+  (f.people.some(q=>q.sex==='U')?'<span><i class="shape U"></i>Sex unknown</span>':'');
  const branchLabel=q=>{
   if(f.demoId!=='wynne')return '';
   const results=familialTransmission(f,q);
@@ -101,8 +166,9 @@ function tree(){
   if(r.status==='prior')return displayPercent(r.percent)+' prior';
   return {documented:'Tested positive',negative:'Tested negative',blocked:'Line interrupted',complex:'Review paths'}[r.status]||'';
  };
- const memberRow=q=>'<button class="focus-row '+(q.id===id?'active':'')+'" data-id="'+esc(q.id)+'"><i class="shape '+esc(q.sex)+' '+(q.living?'':'dead ')+(q.diagnoses.length?'affected':'')+'"></i><span><strong>'+esc(q.name)+'</strong><small>'+(branchLabel(q)||esc(dxSummary(q)||'No cancer recorded'))+'</small></span><span aria-hidden="true">›</span></button>';
+ const memberRow=q=>'<button class="focus-row '+(q.id===id?'active':'')+'" data-id="'+esc(q.id)+'" aria-label="'+esc(q.name+' · '+symbols.get(q.id).description)+'">'+symbols.get(q.id).html+'<span><strong>'+esc(q.name)+'</strong><small>'+(branchLabel(q)||esc(dxSummary(q)||'No cancer recorded'))+'</small></span><span aria-hidden="true">›</span></button>';
  if(treeMode!=='diagram'){
+  $('diagramNavigation').hidden=true;
   const groups=treeMode==='list'?rows.map((r,i)=>['Generation '+(i+1),r]):[
    ['Parents',f.people.filter(q=>selected.parents.includes(q.id))],
    ['Selected person',[selected]],
@@ -116,11 +182,13 @@ function tree(){
  const cardWidth=$('pedigreeCard').clientWidth||document.documentElement.clientWidth-26;
  const mobile=phone.matches;
  const card=mobile?118:152,step=card+(mobile?14:24),gutter=mobile?31:45;
- const rowStep=mobile?98:94,nodeHeight=56;
- const height=(rows.length-1)*rowStep+nodeHeight+24;
+ const rowStep=(mobile?98:94)+(twins.size?15:0),nodeHeight=56;
+ const topInset=f.people.some(q=>twins.has(q.id)&&!q.parents.length)?29:12;
+ const height=(rows.length-1)*rowStep+nodeHeight+topInset+12;
  const positions=new Map(),pos=Object.create(null);
  const partners=new Map(f.people.map(q=>[q.id,new Set()]));
  for(const q of f.people){
+  if(twins.has(q.id))partners.get(q.id).add(twins.get(q.id));
   if(q.parents.length===2){
    const [a,b]=q.parents;partners.get(a).add(b);partners.get(b).add(a);
   }
@@ -177,7 +245,7 @@ function tree(){
  const naturalWidth=max-min+card+gutter+24;
  const width=Math.max(naturalWidth,mobile?cardWidth:Math.min(cardWidth,800));
  const left=gutter+card/2+(width-naturalWidth)/2;
- rows.forEach((row,i)=>row.forEach(q=>pos[q.id]=[left+positions.get(q.id)-min,12+i*rowStep]));
+ rows.forEach((row,i)=>row.forEach(q=>pos[q.id]=[left+positions.get(q.id)-min,topInset+i*rowStep]));
  $('tree').style.setProperty('--person-width',card+'px');
  if(mobile&&width>cardWidth+2)$('treeContext').textContent+=' · Scroll sideways for more relatives';
  // Give each sibship its own connector height, including single-parent branches.
@@ -195,26 +263,47 @@ function tree(){
   bands.get(generation).push(group);
  }
  const lines=[],linkMembers=[];
+ function twinFork(a,b,top,crossbar){
+  const middle=(a[0]+b[0])/2,bar=(top+a[1])/2;
+  return 'M '+a[0]+' '+a[1]+' L '+middle+' '+top+' L '+b[0]+' '+b[1]+(crossbar?' M '+((a[0]+middle)/2)+' '+bar+' H '+((b[0]+middle)/2):'');
+ }
+ for(const [key,mate] of twins){
+  if(key>=mate||f.people.find(q=>q.id===key).parents.length)continue;
+  linkMembers.push([key,mate]);
+  lines.push('<path class="family-link twin-fork" d="'+twinFork(pos[key],pos[mate],pos[key][1]-22,identical.has(key))+'"/>');
+ }
  for(const siblings of bands.values()){
   siblings.forEach(({parents,children},lane)=>{
    const pts=parents.map(key=>pos[key]),kids=children.map(key=>pos[key]);
    const junction=pts.reduce((sum,pt)=>sum+pt[0],0)/pts.length;
-   const top=pts[0][1]+nodeHeight+3+lane*8/siblings.length, bottom=kids[0][1]-15+lane*8/siblings.length;
+   const hasTwins=children.some(key=>twins.has(key));
+   const top=pts[0][1]+nodeHeight+3+lane*8/siblings.length, bottom=kids[0][1]-(hasTwins?32:15)+lane*8/siblings.length;
+   const stems=[],attachments=[];
+   for(const key of children){
+    const [x,y]=pos[key],mate=twins.get(key);
+    if(mate&&key>mate)continue;
+    if(mate){
+     attachments.push((x+pos[mate][0])/2);
+     stems.push(twinFork(pos[key],pos[mate],bottom,identical.has(key)));
+    }else{
+     attachments.push(x);stems.push('M '+x+' '+bottom+' V '+y);
+    }
+   }
    const path=[...pts.map(([x,y])=>'M '+x+' '+(y+nodeHeight)+' V '+top),
     'M '+Math.min(...pts.map(pt=>pt[0]))+' '+top+' H '+Math.max(...pts.map(pt=>pt[0])),
     'M '+junction+' '+top+' V '+bottom,
-    'M '+Math.min(junction,...kids.map(pt=>pt[0]))+' '+bottom+' H '+Math.max(junction,...kids.map(pt=>pt[0])),
-    ...kids.map(([x,y])=>'M '+x+' '+bottom+' V '+y)];
+    'M '+Math.min(junction,...attachments)+' '+bottom+' H '+Math.max(junction,...attachments),...stems];
    const selected=parents.includes(id)||children.includes(id);
    linkMembers.push([...parents,...children]);
-   lines.push('<path class="family-link '+(selected?'current':'')+'" d="'+path.join(' ')+'"/>');
+   lines.push('<path class="family-link '+(hasTwins?'twin-fork ':'')+(selected?'current':'')+'" d="'+path.join(' ')+'"/>');
   });
  }
  const bandsHtml=rows.map((row,i)=>'<div class="generation-band" style="top:'+(i*rowStep)+'px;height:'+(i===rows.length-1?nodeHeight+24:rowStep)+'px"><span class="gen" aria-label="Generation '+(i+1)+'">'+(['I','II','III','IV','V','VI','VII','VIII','IX','X'][i]||i+1)+'</span></div>').join('');
  const nodes=f.people.map(p=>{
   const [x,y]=pos[p.id];
   const detail=branchLabel(p)||esc(dxSummary(p)||(p.age===null?'Age unknown':(p.living?'Age ':'Died at ')+p.age));
-  return '<button class="person '+(p.notes?.length?'has-note ':'')+(p.id===id?'sel':'')+'" data-id="'+esc(p.id)+'" aria-label="Select '+esc(p.name)+'" title="'+esc(p.name)+' · '+detail+'" aria-pressed="'+(p.id===id)+'" style="left:'+x+'px;top:'+y+'px"><span class="symbol '+(p.id===f.index?'proband':'')+'"><i class="shape '+esc(p.sex)+' '+(p.living?'':'dead ')+(p.diagnoses.length?'affected':'')+'"></i></span><b>'+esc(p.name)+'</b><small class="sites">'+detail+'</small></button>';
+  const symbol=symbols.get(p.id),label=esc(p.name+' · '+symbol.description);
+  return '<button class="person '+(p.notes?.length?'has-note ':'')+(p.id===id?'sel':'')+'" data-id="'+esc(p.id)+'" aria-label="Select '+label+'" title="'+label+'" aria-pressed="'+(p.id===id)+'" style="left:'+x+'px;top:'+y+'px"><span class="symbol '+(p.id===f.index?'proband':'')+'">'+symbol.html+'</span><b>'+esc(p.name)+'</b><small class="sites">'+detail+'</small></button>';
  }).join('');
  $('tree').innerHTML='<div class="canvas"><div class="plot" style="width:'+width+'px;height:'+height+'px">'+bandsHtml+'<svg aria-hidden="true">'+lines.join('')+'</svg>'+nodes+'</div></div>';
  bindSelectors($('tree'));
@@ -228,6 +317,40 @@ function tree(){
  plot.onfocusout=()=>trace();
  const canvas=$('tree').querySelector('.canvas');canvas.dataset.family=String(fi);
  canvas.scrollLeft=previousOffset??Math.max(0,pos[id][0]-cardWidth/2);
+ if(mobile){$('diagramNavigation').hidden=true;return}
+ const centre=$('diagramCentre');
+ plot.setAttribute('role','group');
+ plot.setAttribute('aria-label','Family tree');
+ plot.setAttribute('aria-description','On wide trees, use the arrow keys on a person to move along a generation or between parents and children. Enter opens their record in the centred view.');
+ centre.replaceChildren(...rows.map((row,i)=>{
+  const group=document.createElement('optgroup');group.label='Generation '+(i+1);
+  for(const q of row){
+   const name=row.some(other=>other!==q&&other.name===q.name)?q.name+' · '+q.id:q.name;
+   group.append(new Option(name,q.id,false,q.id===id));
+  }
+  return group;
+ }));
+ plot.addEventListener('click',event=>{
+  const member=event.target.closest('.person');
+  if(member&&!$('diagramNavigation').hidden&&overviewFamilies.has(f)){
+   event.stopPropagation();centreOnMember(member.dataset.id,true);
+  }
+ },true);
+ plot.addEventListener('focusin',()=>{
+  if(canvas.classList.contains('readable-diagram'))fitDesktopDiagram(plot,$('tree').clientWidth-4,$('tree').clientHeight-2);
+ });
+ plot.onkeydown=event=>{
+  const member=event.target.closest('.person');
+  if(!member||$('diagramNavigation').hidden||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
+  event.preventDefault();
+  const q=f.people.find(q=>q.id===member.dataset.id),[x]=pos[q.id];
+  let candidates;
+  if(event.key==='ArrowUp')candidates=f.people.filter(parent=>q.parents.includes(parent.id));
+  else if(event.key==='ArrowDown')candidates=f.people.filter(child=>child.parents.includes(q.id));
+  else candidates=rows[g.get(q.id)].filter(other=>event.key==='ArrowLeft'?pos[other.id][0]<x:pos[other.id][0]>x);
+  const nearest=candidates.sort((a,b)=>Math.abs(pos[a.id][0]-x)-Math.abs(pos[b.id][0]-x))[0];
+  if(nearest)centreOnMember(nearest.id,true);
+ };
 }
 function renderTestingPlan(f){
  const plan=familyTestingPlan(f),people=new Map(f.people.map(q=>[q.id,q]));
@@ -241,14 +364,28 @@ function renderTestingPlan(f){
  (plan.diagnostic.length?'<p><strong>'+names(plan.diagnostic)+'</strong> · affected relative'+(plan.diagnostic.length>1?'s':'')+' for diagnostic review · '+esc([...new Set(plan.diagnostic.map(r=>r.test.split(' · ')[0]))].join(', '))+'</p>':'')+
  (highlighted.length?'<details '+(wasOpen?'open':'')+'><summary>View family testing plan</summary><p>Gold outlines mark the people highlighted above. Confirm availability, consent and clinical urgency before choosing the order.</p>'+section(plan.cascade,'Known familial variant')+section(plan.diagnostic,'Diagnostic testing')+'<a href="https://www.england.nhs.uk/publication/national-genomic-test-directories/" target="_blank" rel="noreferrer">NHS England test directory</a></details>':'<p>No first candidate identified by the supported rules. Review personal diagnoses, prior laboratory reports and the availability of affected relatives.</p>');
  bindSelectors(box);
- for(const el of $('tree').querySelectorAll('[data-id]'))if(highlighted.includes(el.dataset.id)){el.classList.add('plan-first');el.setAttribute('aria-label',people.get(el.dataset.id).name+' · testing plan candidate');el.dataset.area='Risk & testing'}
+ for(const el of $('tree').querySelectorAll('[data-id]'))if(highlighted.includes(el.dataset.id)){el.classList.add('plan-first');el.setAttribute('aria-label',(el.getAttribute('aria-label')||people.get(el.dataset.id).name)+' · testing plan candidate');el.dataset.area='Risk & testing'}
 }
 function renderRelatives(f,p){
  const panel=$('panel');
  const relatives=relativesOf(f,p).sort((a,b)=>a.person.name.localeCompare(b.person.name));
  panel.innerHTML='<div class="relative-heading"><h2>Relatives of '+esc(p.name)+'</h2>'+
   (relatives.length?'<input type="search" id="relativeFilter" aria-label="Find by name or relationship" placeholder="Find by name or relationship">':'')+
-  '</div><div class="relative-list"></div><p class="relative-empty" role="status"></p>';
+  '<button type="button" id="editTwin">'+(fraternalTwinOf(f,p)?'Edit fraternal twin':'Record fraternal twin')+'</button></div><div class="relative-list"></div><p class="relative-empty" role="status"></p>';
+ act('editTwin',()=>{
+  const current=fraternalTwinOf(f,p);
+  const candidates=f.people.filter(q=>!fraternalPairError(f,p,q)&&(!fraternalTwinOf(f,q)||q===current));
+  if(!candidates.length){
+   modal('Fraternal twin of '+p.name,'<p>Record both people in the family with matching biological parent links and compatible birth years. Each can belong to one twin pair.</p>',()=>{},'Done');
+   return;
+  }
+  const options=[['','No recorded fraternal twin'],...candidates.map(q=>[q.id,candidates.some(other=>other!==q&&other.name===q.name)?q.name+' · '+q.id:q.name])];
+  modal('Fraternal twin of '+p.name,select('fraternalMate','Family member',options,current?.id||''),()=>{
+   const mate=val('fraternalMate');
+   if(mate===(current?.id||''))return;
+   setFraternalTwin(f,p,mate);save();
+  },'Save relationship');
+ });
  const list=panel.querySelector('.relative-list'),empty=panel.querySelector('.relative-empty');
  function filter(query){
   const matches=relatives.filter(({person,relation})=>(person.name+' '+relation).toLowerCase().includes(query.trim().toLowerCase()));
@@ -274,7 +411,8 @@ function render(){
  $('reviewCount').textContent=pending.length+' family-reported';$('queue').innerHTML=pending.map(([q,d])=>'<button class="list" data-id="'+esc(q.id)+'"><span><b>'+esc(q.name)+'</b> · '+esc(d.site)+' cancer'+(d.age!==null?' at '+d.age:'')+'</span><span class="badge rust">Review source</span></button>').join('')||'<p class="pad">No family-reported diagnoses awaiting review.</p>';$('queue').innerHTML+='<details class="pad"><summary>Testing review for all '+f.people.length+' relatives</summary>'+f.people.map(q=>'<button class="list" data-id="'+esc(q.id)+'" data-area="Risk &amp; testing"><b>'+esc(q.name)+'</b><span>'+esc(routes(f,q,context).map(r=>r.code).join(' · '))+'</span></button>').join('')+'</details>';bindSelectors($('queue'));
  $('personHeader').innerHTML='<div class="selectedbar"><small>'+esc(p.id===f.index?'Index patient':kinshipLabel(f,f.people.find(q=>q.id===f.index),p)+' of '+f.people.find(q=>q.id===f.index).name)+'</small><h2>'+esc(p.name)+'</h2><div class="row"><span>'+({F:'Female',M:'Male',U:'Sex unknown'}[p.sex])+' · '+(p.age===null?'Age unknown':esc(p.age)+' years')+(p.living?'':' · Deceased')+'</span><button id="editPerson" class="navlink">Edit</button><button type="button" id="addChild">Add child</button></div></div>';act('editPerson',editPerson);act('addChild',()=>openRelativeEditor(true));
  if(p.draftRelation)$('personHeader').insertAdjacentHTML('beforeend','<p class="sub">Reported '+esc(p.draftRelation)+' · branch to place</p>');
- if(f.historyDrafts?.length){$('personHeader').insertAdjacentHTML('beforeend','<button type="button" class="navlink" id="editLinks">Edit biological parents</button>');act('editLinks',()=>editDraftLinks(f,p));
+ $('personHeader').querySelector('.selectedbar .row').insertAdjacentHTML('beforeend','<button type="button" class="navlink" id="editLinks">Edit biological parents</button>');act('editLinks',()=>editBiologicalParents(f,p));
+ if(f.historyDrafts?.length){
   if(['aunt','uncle','grandmother','grandfather'].includes(p.draftRelation)){
    $('personHeader').insertAdjacentHTML('beforeend','<button type="button" id="placeRelative">Place on a branch</button>');act('placeRelative',()=>placeDraftRelative(f,p));
   }
@@ -302,7 +440,7 @@ function render(){
  const outcomes=Object.entries(p.canriskOutcomes||{});
  const hasRisk=p.risk!==null&&p.risk!==undefined;
  const riskResults=outcomes.map(([disease,report])=>riskOutcomeHtml({disease,report})).join('');
- $('panel').innerHTML=carrierPanel(f,p)+'<h2>Cancer risk</h2>'+riskResults+(hasRisk?'<div class="record"><b>'+p.risk+'% · '+riskBand(p.risk)+'</b><p>Breast cancer lifetime risk from age 20.</p><small>'+esc(p.riskRef||'Fictional example estimate')+' · NICE CG164</small></div>':outcomes.length?'':'<p>No cancer risk estimate recorded.</p>')+((p.sex==='F'&&!p.diagnoses.length&&p.living)?'<button id="riskInput" class="navlink">Enter reference breast risk</button>':'')+'<h3>Testing indications</h3>'+routes(f,p).map(r=>'<div class="record"><b>'+esc(r.code)+'</b><p>'+esc(r.reason)+'</p></div>').join('')+'<details><summary>Coverage and guidance</summary><p>Native review supports selected NHS England indications. Any cancer site can be recorded. Absolute cancer risks and carrier probabilities need a validated model. The breast band uses lifetime risk from age 20 only.</p><a target="_blank" rel="noreferrer" href="'+nice+'">NICE CG164</a> · <a target="_blank" rel="noreferrer" href="'+nhs+'">NHS England v9.2</a></details>';
+ $('panel').innerHTML=carrierPanel(f,p)+'<h2>Cancer risk</h2>'+riskResults+(hasRisk?'<div class="record"><b>'+p.risk+'% · '+riskBand(p.risk)+'</b><p>Breast cancer lifetime risk from age 20.</p><small>'+esc(p.riskRef||'Fictional example estimate')+' · NICE CG164</small></div>':outcomes.length?'':'<p>No cancer risk estimate recorded.</p>')+((p.sex==='F'&&!p.diagnoses.length&&p.living)?'<button id="riskInput" class="navlink">Enter reference breast risk</button>':'')+calculationSettingsHtml(p)+'<h3>Testing indications</h3>'+routes(f,p).map(r=>'<div class="record"><b>'+esc(r.code)+'</b><p>'+esc(r.reason)+'</p></div>').join('')+'<details><summary>Coverage and guidance</summary><p>Native review supports selected NHS England indications. Any cancer site can be recorded. Absolute cancer risks and carrier probabilities need a validated model. The breast band uses lifetime risk from age 20 only.</p><a target="_blank" rel="noreferrer" href="'+nice+'">NICE CG164</a> · <a target="_blank" rel="noreferrer" href="'+nhs+'">NHS England v9.2</a></details>';
  act('carrierInput',()=>openCarrierInput(f,p));
  act('printRisk',()=>printCanRiskReport(f,p));
  act('riskInput',()=>modal('Reference breast risk','<p>Use a fictional reference estimate for lifetime breast risk from age 20. Changes to the family history clear it.</p>'+input('pct','Lifetime risk (%)',p.risk,'number','min="0" max="100" step="any" required')+input('ref','Assessment source and date',p.riskRef||'','text','required'),()=>{p.risk=num('pct');p.riskRef=val('ref');save(false)}));
@@ -345,40 +483,96 @@ function openRelativeEditor(childOnly){
   $('detachCanRisk').hidden=true;$('runExample').disabled=false;output.replaceChildren();
  }
  let reviewed=null;
- const clearReview=()=>{reviewed=null;$('treeReview').hidden=true;$('outgoingFile').textContent=''};
+ const country=$('calcCountry'),sensitivities=$('calcSensitivities'),settingsGroup=$('calcSettings');
+ country.innerHTML=opts(canRiskCountries.map(code=>[code,code==='Other'?'Other (UK incidence)':code.replace('-',' ')]),'UK');
+ let drafts={};
+ function showSensitivities(){
+  const model=val('exampleModel');
+  sensitivities.innerHTML=canRiskModelGenes[model].map(gene=>input('sensitivity'+gene,gene+' (%)',drafts[model]?.[gene]??'','number','min="0" max="100" step="any" data-gene="'+gene+'"')).join('');
+ }
+ function requestedSettings(){
+  const model=val('exampleModel'),values={};
+  for(const field of sensitivities.querySelectorAll('input')){
+   if(!field.validity.valid)throw Error('Enter a percentage between 0 and 100 for '+field.dataset.gene+'.');
+   if(field.value!=='')values[field.dataset.gene]=field.valueAsNumber/100;
+  }
+  return canRiskRequestedSettings(model,{cancerRates:country.value,sensitivities:values});
+ }
+ const clearReview=()=>{reviewed=null;$('treeReview').hidden=true;$('calcSetup').hidden=false;$('outgoingFile').textContent=''};
+ act('amendTree',()=>{clearReview();$('reviewTree').focus()});
+ act('saveModelInput',()=>{
+  if(!reviewed)return;
+  const url=URL.createObjectURL(new Blob([reviewed.file],{type:'text/plain'}));
+  const link=document.createElement('a');link.href=url;link.download='reviewed-'+reviewed.model+'.canrisk.txt';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+ });
+ country.onchange=clearReview;
+ sensitivities.oninput=event=>{
+  const model=val('exampleModel');drafts[model]??={};drafts[model][event.target.dataset.gene]=event.target.value;clearReview();
+ };
  function openConnection(tree){
+  drafts={};country.value='UK';settingsGroup.hidden=!tree;
   clearReview();output.replaceChildren();$('reviewTree').hidden=!tree;$('runExample').hidden=tree;
+  $('calcPersonControls').hidden=!tree;
+  if(tree){
+   $('calcPerson').innerHTML=opts(fam().people.map(p=>[p.id,p.name+' · '+p.id]),fam().index);
+   selectTargetModel();
+  }
   $('canriskTitle').textContent=tree?'Calculate with CanRisk':'Connect your CanRisk account';
   dialog.showModal();
   if(tree&&serverBacked&&!accountEmail){$('reviewTree').hidden=true;output.textContent='Sign in to your Kinfield account to calculate this pedigree.'}
  }
  act('canriskExample',()=>openConnection(false));
  act('calculateTree',()=>openConnection(true));
- $('exampleModel').onchange=clearReview;
+ $('exampleModel').onchange=()=>{clearReview();showSensitivities()};
+ function selectTargetModel(){
+  const p=fam().people.find(q=>q.id===val('calcPerson'));
+  if(p?.sex==='M')$('exampleModel').value='prostate';
+  else if($('exampleModel').value==='prostate')$('exampleModel').value='breast';
+  showSensitivities();
+ }
+ $('calcPerson').onchange=()=>{clearReview();selectTargetModel()};
+ act('calcFactors',()=>{
+  clearReview();const f=fam(),p=f.people.find(q=>q.id===val('calcPerson'));
+  editCanRiskFactors(f,p,()=>$('dlg').close());
+ });
  dialog.addEventListener('close',()=>{clearReview();request?.abort()});
  act('reviewTree',()=>{
   clearReview();output.replaceChildren();
   try{
-   const f=fam(),p=f.people.find(q=>q.id===f.index);
-   const file=prepareCanRiskCalculation(f),model=$('exampleModel').value;
-   reviewed={f,p,file,model,scope:workspaceScope};
-   $('treeDisclosure').textContent='Calculate '+model+' cancer risk for '+p.name+' in '+f.name+' ('+f.people.length+' people). Kinfield will send the file below to the University of Cambridge at canrisk.org using your CanRisk credential, the service label “kinfield”, and UK cancer rates and mutation frequencies. It includes family links, sex, ages, years of birth, cancer history, and any coded ancestry, genetic tests, pathology and target risk factors in the file. Names and record IDs are replaced with numbered labels. This family health information can still be identifying.';
-   $('outgoingFile').textContent=file;$('treeReview').hidden=false;
+   const f=fam(),p=f.people.find(q=>q.id===val('calcPerson'));
+   const {file,disclosures,excludedDiagnoses}=reviewCanRiskCalculation(f,p.id),model=$('exampleModel').value;
+   if(model==='prostate'&&p.sex!=='M')throw Error('The prostate model requires a target recorded as male.');
+   const settings=requestedSettings();
+   if(!['Other','UK'].includes(settings.cancerRates)&&/^##ethnicity=(?!unknown(?:$|;)|NA$).+/im.test(file))throw Error('Cambridge requires UK incidence when a UK ethnicity risk factor is specified. Review the selected country and target factors.');
+   reviewed={f,p,file,disclosures,model,settings,scope:workspaceScope};
+   $('treeDisclosure').textContent='Calculate '+model+' cancer risk for '+p.name+' in '+f.name+' ('+f.people.length+' people). Kinfield will send the file below to the University of Cambridge at canrisk.org using your CanRisk credential, the service label “kinfield”, and the settings shown below. It includes family links, sex, ages, years of birth, cancer history, and any coded ancestry, genetic tests, pathology and target risk factors in the file. Names and record IDs are replaced with numbered labels. This family health information can still be identifying.';
+   $('reviewSettings').textContent='Requested incidence: '+settings.cancerRates+'. Mutation frequencies: UK (Cambridge can apply the Ashkenazi population for this pedigree). Mutation-search sensitivities: '+describeSensitivities(settings.sensitivities,true)+'.';
+   $('modelDisclosures').replaceChildren(...disclosures.map(note=>{const item=document.createElement('li');item.textContent=note;return item}));
+   $('reviewExcluded').hidden=!excludedDiagnoses.length;
+   $('reviewExcluded').textContent='History kept in Kinfield and excluded from this model: '+excludedDiagnoses.slice(0,3).join(', ')+(excludedDiagnoses.length>3?' and '+(excludedDiagnoses.length-3)+' more.':'.');
+   $('modelDifferences').hidden=!disclosures.length;$('modelDifferences').open=!!f.fraternalTwinPairs?.length;
+   $('modelDifferenceSummary').textContent='Model assumptions and exclusions ('+disclosures.length+')';
+   $('outgoingFile').textContent=file;$('calcSetup').hidden=true;$('treeReview').hidden=false;dialog.scrollTop=0;$('confirmTree').focus({preventScroll:true});
   }catch(err){output.textContent=err.message}
  });
  act('confirmTree',async()=>{
   const review=reviewed;
   if(!review||request)return;
   const token=connectedToken||tokenField.value.trim();
-  if(!token&&$('linkedCanRisk').hidden){output.textContent='Enter your CanRisk API token first.';tokenField.focus();return}
+  if(!token&&$('linkedCanRisk').hidden){clearReview();output.textContent='Enter your CanRisk API token, then review the calculation again.';tokenField.focus();return}
   const {f,p,file,model,scope}=review;
-  const current=()=>fam()===f&&scope===workspaceScope&&p===f.people.find(q=>q.id===f.index)&&file===prepareCanRiskCalculation(f);
+  const current=()=>{
+   if(fam()!==f||scope!==workspaceScope||p!==f.people.find(q=>q.id===val('calcPerson')))return false;
+   const latest=reviewCanRiskCalculation(f,p.id);
+   return latest.file===file&&val('exampleModel')===model&&JSON.stringify(requestedSettings())===JSON.stringify(review.settings)&&JSON.stringify(latest.disclosures)===JSON.stringify(review.disclosures);
+  };
   const controller=new AbortController();
   try{
    if(!current())throw Error('The tree changed. Review it again.');
-   clearReview();request=controller;$('reviewTree').disabled=true;$('exampleModel').disabled=true;
+   clearReview();request=controller;settingsGroup.disabled=true;$('reviewTree').disabled=true;$('exampleModel').disabled=true;$('calcPerson').disabled=true;$('calcFactors').disabled=true;
    output.textContent='Calculating with Cambridge…';
-   const res=await fetch('/api/canrisk-calculate',{method:'POST',signal:controller.signal,headers:{'Content-Type':'text/plain','X-Kinfield-Confirm':'send-reviewed-pedigree','X-Kinfield-Model':model,'X-Kinfield-Scope':scope||'local',...(token?{Authorization:'Token '+token}:{})},body:file});
+   const res=await fetch('/api/canrisk-calculate',{method:'POST',signal:controller.signal,headers:{'Content-Type':'text/plain','X-Kinfield-Confirm':'send-reviewed-pedigree','X-Kinfield-Settings':JSON.stringify(review.settings),'X-Kinfield-Model':model,'X-Kinfield-Scope':scope||'local',...(token?{Authorization:'Token '+token}:{})},body:file});
    const data=await res.json();if(!res.ok)throw Error(data.error||'Calculation failed.');
    if(controller.signal.aborted)return;
    if(!current())throw Error('The tree changed during calculation. Review it and calculate again.');
@@ -391,9 +585,11 @@ function openRelativeEditor(childOnly){
    else if(p.canriskCarriers)delete p.canriskCarriers[model];
    if(outcome){p.canriskOutcomes??={};p.canriskOutcomes[outcome.disease]=outcome.report}
    else if(p.canriskOutcomes)delete p.canriskOutcomes[model+' cancer risk'];
+   p.canriskRuns??={};
+   p.canriskRuns[model]={...review.settings,mutationFrequencies:'UK',effective:data.effectiveSettings,disclosures:review.disclosures};
    connectedToken=token;save(false);id=p.id;tab='Risk & testing';setView('person',true);render();dialog.close();
   }catch(err){if(err.name!=='AbortError')output.textContent=err.message}
-  finally{if(request===controller)request=null;$('exampleModel').disabled=false;$('reviewTree').disabled=false}
+  finally{if(request===controller)request=null;settingsGroup.disabled=false;$('exampleModel').disabled=false;$('calcPerson').disabled=false;$('calcFactors').disabled=false;$('reviewTree').disabled=false}
  });
  act('closeCanRisk',()=>dialog.close());
  act('detachCanRisk',disconnect);
@@ -409,9 +605,9 @@ function openRelativeEditor(childOnly){
    const result=await response.json();
    if(!response.ok){if(response.status===401)disconnect();throw Error(result.error)}
    if(controller.signal.aborted)return;
-   const summary=carrierSummary(result);connectedToken=token;tokenField.value='';tokenField.disabled=true;
+   const summary=result.pedigree_result?carrierSummary(result):null;connectedToken=token;tokenField.value='';tokenField.disabled=true;
    $('detachCanRisk').hidden=!token;$('canriskGetToken').open=false;
-   output.innerHTML=(result.outcome?riskOutcomeHtml(result.outcome):'')+'<h3>Example carrier probabilities</h3><dl class="carrier-genes">'+summary.genes.map(g=>'<div><dt>'+esc(g.gene)+'</dt><dd>'+displayPercent(g.percent)+'</dd></div>').join('')+'</dl><small>'+esc(summary.version)+' · '+esc(summary.timestamp)+'</small>'+summary.warnings.map(w=>'<p>'+esc(w)+'</p>').join('')+'<p><a href="https://canrisk.org/" target="_blank" rel="noreferrer">Calculated by CanRisk</a></p>';
+   output.innerHTML=(result.outcome?riskOutcomeHtml(result.outcome):'')+(summary?'<h3>Example carrier probabilities</h3><dl class="carrier-genes">'+summary.genes.map(g=>'<div><dt>'+esc(carrierCategoryLabel(g.gene))+'</dt><dd>'+displayPercent(g.percent)+'</dd></div>').join('')+'</dl><small>'+esc(summary.version)+' · '+esc(summary.timestamp)+'</small>'+summary.warnings.map(w=>'<p>'+esc(w)+'</p>').join(''):'')+'<p><a href="https://canrisk.org/" target="_blank" rel="noreferrer">Calculated by CanRisk</a></p>';
   }catch(err){if(err.name!=='AbortError')output.textContent=err.message}finally{if(request===controller){request=null;$('runExample').disabled=false}}
  });
 })();
@@ -469,22 +665,71 @@ function carrierEntries(p){
 }
 function carrierResultHtml(label,report){
  const s=carrierSummary(report);
- return '<section class="record"><h4>'+esc(label)+'</h4><b>'+displayPercent(s.anyPercent)+' · any gene in this model</b><dl class="carrier-genes">'+s.genes.map(row=>'<div><dt>'+esc(row.gene)+'</dt><dd>'+displayPercent(row.percent)+'</dd></div>').join('')+'</dl><small>'+esc(s.version)+' · '+esc(s.timestamp)+'</small>'+s.warnings.map(w=>'<p>Model warning · '+esc(w)+'</p>').join('')+'</section>';
+ return '<section class="record"><h4>'+esc(label)+'</h4><b>'+displayPercent(s.anyPercent)+' · any gene in this model</b><dl class="carrier-genes">'+s.genes.map(row=>'<div><dt>'+esc(carrierCategoryLabel(row.gene))+'</dt><dd>'+displayPercent(row.percent)+'</dd></div>').join('')+'</dl><small>'+esc(s.version)+' · '+esc(s.timestamp)+'</small>'+s.warnings.map(w=>'<p>Model warning · '+esc(w)+'</p>').join('')+'</section>';
+}
+function currentAgeRiskChart(subject,disease){
+ const model=subject.cancer_risks;
+ if(!model?.length)return '';
+ const baseline=subject.baseline_cancer_risks||[];
+ const rows=[...model,...baseline];
+ const ages=[...new Set(rows.map(row=>row.age))].sort((a,b)=>a-b);
+ const first=ages[0],last=ages.at(-1);
+ const peak=Math.max(...rows.map(row=>row[disease].percent));
+ const step=peak?10**Math.floor(Math.log10(peak)):1;
+ const ceiling=peak?Math.min(100,step*Math.ceil(peak/step)):1;
+ const x=age=>last===first?201:48+306*(age-first)/(last-first);
+ const y=percent=>111-96*percent/ceiling;
+ const ticks=[0,ceiling/2,ceiling].map(value=>'<path d="M 48 '+y(value)+' h 306"/><text x="40" y="'+y(value)+'" text-anchor="end" dominant-baseline="middle">'+Number(value.toPrecision(4))+'%</text>').join('');
+ const ageTicks=[first];
+ if(ages.length>2){
+  const middle=ages.reduce((best,age)=>Math.abs(age-(first+last)/2)<Math.abs(best-(first+last)/2)?age:best);
+  if(x(middle)-x(first)>45&&x(last)-x(middle)>45)ageTicks.push(middle);
+ }
+ if(last!==first)ageTicks.push(last);
+ const labels=ageTicks.map(age=>'<text x="'+x(age)+'" y="130" text-anchor="middle">'+age+'</text>').join('');
+ function series(points,kind){
+  if(!points.length)return '';
+  const coords=points.map(row=>[x(row.age),y(row[disease].percent)]);
+  const line=points.length>1?'<polyline points="'+coords.map(pair=>pair.join(',')).join(' ')+'"/>':'';
+  return '<g class="risk-line '+kind+'">'+line+coords.map(([cx,cy])=>'<circle cx="'+cx+'" cy="'+cy+'" r="'+(kind==='baseline'?3.6:2.4)+'"/>').join('')+'</g>';
+ }
+ const final=model.at(-1);
+ const description=disease+' from current age. At age '+final.age+' the model risk is '+final[disease].percent+'%. Exact values are in the From current age table.';
+ return '<figure class="risk-chart"><figcaption>Risk from current age</figcaption><svg viewBox="0 0 370 153" role="img" aria-label="'+esc(description)+'"><g class="risk-axes">'+ticks+labels+'<text x="201" y="149" text-anchor="middle">Age (years)</text></g>'+series(baseline,'baseline')+series(model,'model')+'</svg><div class="risk-legend"><span>Model risk</span>'+(baseline.length?'<span>Baseline</span>':'')+'</div></figure>';
 }
 function riskOutcomeHtml({disease,report}){
  const subject=report.pedigree_result[0];
  const tables=Object.entries(riskSeriesLabels).filter(([key])=>!key.startsWith('baseline_')&&subject[key]?.length).map(([key,label])=>{
   const baseline=new Map((subject['baseline_'+key]||[]).map(row=>[row.age,row[disease].percent]));
+  const model=new Map(subject[key].map(row=>[row.age,row[disease].percent]));
+  const ages=[...new Set([...model.keys(),...baseline.keys()])].sort((a,b)=>a-b);
   return '<details><summary>'+esc(label)+'</summary><table class="outcome-table"><thead><tr><th>By age</th><th>Model risk</th>'+(baseline.size?'<th>Baseline</th>':'')+'</tr></thead><tbody>'+
-   subject[key].map(row=>'<tr><th scope="row">'+row.age+'</th><td>'+row[disease].percent+'%</td>'+(baseline.size?'<td>'+(baseline.has(row.age)?baseline.get(row.age)+'%':'—')+'</td>':'')+'</tr>').join('')+'</tbody></table></details>';
+   ages.map(age=>'<tr><th scope="row">'+age+'</th><td>'+(model.has(age)?model.get(age)+'%':'—')+'</td>'+(baseline.size?'<td>'+(baseline.has(age)?baseline.get(age)+'%':'—')+'</td>':'')+'</tr>').join('')+'</tbody></table></details>';
  }).join('');
- return '<section class="model-outcome"><h3>'+esc(disease[0].toUpperCase()+disease.slice(1))+'</h3>'+tables+'<small>'+esc(report.version)+' · '+esc(report.timestamp)+'</small>'+report.warnings.map(w=>'<p>'+esc(w)+'</p>').join('')+'</section>';
+ return '<section class="model-outcome"><h3>'+esc(disease[0].toUpperCase()+disease.slice(1))+'</h3>'+currentAgeRiskChart(subject,disease)+tables+'<small>'+esc(report.version)+' · '+esc(report.timestamp)+'</small>'+report.warnings.map(w=>'<p>'+esc(w)+'</p>').join('')+'</section>';
+}
+function describeSensitivities(values,requested=false){
+ const list=Object.entries(values||{}).map(([gene,x])=>gene+' '+Number((x*100).toPrecision(10))+'%').join(', ');
+ if(requested)return list?list+'; Cambridge defaults for remaining genes':'Cambridge defaults for all genes';
+ return list||'Unavailable in this response';
+}
+function calculationSettingsHtml(p){
+ return Object.entries(p.canriskRuns||{}).map(([model,run])=>{
+  const eff=run.effective;
+  const rows=[['Cancer incidence',run.cancerRates,eff?.cancerRates?.replace('_',' ')],
+   ['Mutation frequencies',run.mutationFrequencies,eff?.mutationFrequencies],
+   ['Mutation-search sensitivity',describeSensitivities(run.sensitivities,true),describeSensitivities(eff?.sensitivities)]];
+  return '<details><summary>'+esc(model[0].toUpperCase()+model.slice(1))+' model inputs</summary><table class="outcome-table"><thead><tr><th>Setting</th><th>Requested</th><th>Reported by Cambridge</th></tr></thead><tbody>'+
+   rows.map(([label,requested,actual])=>'<tr><th scope="row">'+esc(label)+'</th><td>'+esc(requested)+'</td><td>'+esc(actual||'Unavailable in this response')+'</td></tr>').join('')+'</tbody></table>'+
+   (eff?.geneFrequencies?'<p>Reported gene frequencies: '+esc(describeSensitivities(eff.geneFrequencies))+'.</p>':'')+
+   (run.disclosures.length?'<ul>'+run.disclosures.map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul>':'')+'</details>';
+ }).join('');
 }
 function printCanRiskReport(f,p){
  const report=document.createElement('article');report.id='printCanRiskReport';
  report.innerHTML='<h1>CanRisk results</h1><p>'+esc(f.name)+' · '+esc(f.code)+'</p><h2>'+esc(p.name)+'</h2>'+
   '<p>Fictional Kinfield workspace · Individual '+esc(p.id)+'</p>'+
-  Object.entries(p.canriskOutcomes||{}).map(([disease,result])=>riskOutcomeHtml({disease,report:result})).join('');
+  Object.entries(p.canriskOutcomes||{}).map(([disease,result])=>riskOutcomeHtml({disease,report:result})).join('')+calculationSettingsHtml(p);
  for(const detail of report.querySelectorAll('details'))detail.open=true;
  const carriers=carrierEntries(p);
  if(carriers.length)report.insertAdjacentHTML('beforeend','<h2>Carrier probabilities</h2>'+carriers.map(([label,result])=>carrierResultHtml(label,result)).join(''));
@@ -501,7 +746,10 @@ function openCarrierInput(f,p){
   if(!outcome&&!carrier)throw Error('No supported risk or carrier results in this report.');
   if(carrier&&outcome){p.canriskCarriers??={};p.canriskCarriers[outcome.disease.split(' ')[0]]=carrier}
   else if(carrier)p.carrierReport=carrier;
-  if(outcome){p.canriskOutcomes??={};p.canriskOutcomes[outcome.disease]=outcome.report}
+  if(outcome){
+   p.canriskOutcomes??={};p.canriskOutcomes[outcome.disease]=outcome.report;
+   if(p.canriskRuns)delete p.canriskRuns[outcome.disease.split(' ')[0]];
+  }
   save(false);
  },'Save result');
  act('runCarrier',async()=>{
@@ -586,8 +834,7 @@ function openCarrierInput(f,p){
   frame=requestAnimationFrame(()=>{
    const plot=$('tree').querySelector('.plot');
    if(desktop.matches&&plot?.offsetWidth&&$('tree').clientHeight){
-    const scale=Math.min(1,(grid.clientWidth-4)/plot.offsetWidth,($('tree').clientHeight-2)/plot.offsetHeight);
-    plot.style.setProperty('--desktop-tree-scale',String(Math.max(.01,scale)));
+    fitDesktopDiagram(plot,$('tree').clientWidth-4,$('tree').clientHeight-2);
    }
    jumps.forEach(update=>update());
   });
