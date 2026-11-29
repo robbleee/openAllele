@@ -31,6 +31,9 @@ test('PostgreSQL workspace, assessment revision, replay, conflict and session is
   assert.equal((await put(initial)).status,200);assert.equal((await put(initial)).status,200);
   const old=await(await get('/assessment?revision=1')).json();
   assert.equal(old.families[0].name,families[0].name);
+  const indexReferrals=old.families[0].people.find(q=>q.id==='s').referrals;
+  assert.ok(indexReferrals.some(r=>r.guideline.includes('NG241')&&r.evidence.some(e=>e.personId==='g')));
+  assert.ok(indexReferrals.some(r=>r.guideline.includes('CG164')&&r.evidence.some(e=>e.reference==='DEMO-P17')));
   assert.match(old.inputHash,/^[a-f0-9]{64}$/);assert.ok(old.recordedAt);
   families[0].name='Second edit';assert.equal((await put(initial)).status,409);
   assert.equal((await put({families,version:1})).status,200);

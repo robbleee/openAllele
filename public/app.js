@@ -356,13 +356,24 @@ function renderTestingPlan(f){
  const plan=familyTestingPlan(f),people=new Map(f.people.map(q=>[q.id,q]));
  const first=plan.cascade.filter(r=>r.downstream.length===plan.cascade[0].downstream.length);
  const highlighted=[...new Set([...first,...plan.diagnostic].map(r=>r.id))];
- const box=$('testingPlan'),wasOpen=box.dataset.family===String(fi)&&box.querySelector('details')?.open;
+ const box=$('testingPlan'),wasOpen=box.dataset.family===String(fi)&&box.querySelector('.testing-details')?.open;
  box.dataset.family=String(fi);
  const names=rows=>[...new Set(rows.map(r=>people.get(r.id).name))].map(esc).join(', ');
  const section=(rows,title)=>rows.length?'<h3>'+title+'</h3>'+rows.map(r=>'<article><button data-id="'+esc(r.id)+'" data-area="Risk &amp; testing">'+esc(people.get(r.id).name)+'</button><strong>'+esc(r.test)+'</strong>'+(r.finding?'<p>'+esc(r.finding)+'</p>':'')+'<p>'+esc(r.why)+'</p><p>'+esc(r.next)+'</p><p>'+esc(r.follow)+'</p></article>').join(''):'';
  box.innerHTML='<h3>Who to test first</h3>'+(first.length?'<p><strong>'+names(first)+'</strong> · R242 targeted familial variant test</p><small>'+esc(first.length===1?first[0].why:'These relatives have equal priority by the number of descendants whose inheritance would be clarified.')+'</small>':'')+
  (plan.diagnostic.length?'<p><strong>'+names(plan.diagnostic)+'</strong> · affected relative'+(plan.diagnostic.length>1?'s':'')+' for diagnostic review · '+esc([...new Set(plan.diagnostic.map(r=>r.test.split(' · ')[0]))].join(', '))+'</p>':'')+
- (highlighted.length?'<details '+(wasOpen?'open':'')+'><summary>View family testing plan</summary><p>Gold outlines mark the people highlighted above. Confirm availability, consent and clinical urgency before choosing the order.</p>'+section(plan.cascade,'Known familial variant')+section(plan.diagnostic,'Diagnostic testing')+'<a href="https://www.england.nhs.uk/publication/national-genomic-test-directories/" target="_blank" rel="noreferrer">NHS England test directory</a></details>':'<p>No first candidate identified by the supported rules. Review personal diagnoses, prior laboratory reports and the availability of affected relatives.</p>');
+ (highlighted.length?'<details class="testing-details" '+(wasOpen?'open':'')+'><summary>View family testing plan</summary><p>Gold outlines mark the people highlighted above. Confirm availability, consent and clinical urgency before choosing the order.</p>'+section(plan.cascade,'Known familial variant')+section(plan.diagnostic,'Diagnostic testing')+'<a href="https://www.england.nhs.uk/publication/national-genomic-test-directories/" target="_blank" rel="noreferrer">NHS England test directory</a></details>':'<p>No first candidate identified by the supported rules. Review personal diagnoses, prior laboratory reports and the availability of affected relatives.</p>');
+ const rows=plan.reviewQueue;
+ const queueRow=r=>'<article><button data-id="'+esc(r.id)+'" data-area="Risk &amp; testing">'+esc(r.name)+'</button><strong>'+esc(r.priority)+'</strong>'+
+  (r.actions.length?'<p>'+r.actions.map(esc).join(' · ')+'</p>':'')+
+  (r.downstreamCount?'<p>Targeted testing could clarify inheritance for '+r.downstreamCount+' descendants.</p>':'')+
+  (r.gaps.length?'<p>To check · '+r.gaps.map(esc).join(', ')+'</p>':'')+
+  r.details.map(d=>'<details><summary>'+esc(d.question)+'</summary><p>'+esc(d.assumption)+'</p><ul>'+
+   d.changes.map(c=>'<li>'+esc(c.name)+' · '+[...c.added.map(a=>'Adds '+a),...c.removed.map(a=>'Removes '+a)].map(esc).join(' · ')+'</li>').join('')+'</ul></details>').join('')+'</article>';
+ box.insertAdjacentHTML('afterbegin','<h3>Who to review first</h3>'+(rows.length?
+  '<p>Current recommendations come first, then details that could change a decision. Ties favour more descendants reached by targeted testing, then more people whose recommendations could change.</p>'+
+  queueRow(rows[0])+(rows.length>1?'<details><summary>Remaining family reviews ('+(rows.length-1)+')</summary>'+rows.slice(1).map(queueRow).join('')+'</details>':''):
+  '<p>No open items in the supported family review rules.</p>'));
  bindSelectors(box);
  for(const el of $('tree').querySelectorAll('[data-id]'))if(highlighted.includes(el.dataset.id)){el.classList.add('plan-first');el.setAttribute('aria-label',(el.getAttribute('aria-label')||people.get(el.dataset.id).name)+' · testing plan candidate');el.dataset.area='Risk & testing'}
 }
@@ -437,10 +448,14 @@ function render(){
  }else if(tab==='Relatives'){
   renderRelatives(f,p);
  }else if(tab==='Risk & testing'){
+ const referrals=familyHistoryReferrals(f,p);
+ const referralCards=referrals.map(r=>'<article class="record"><b>'+esc(r.action)+'</b><p>'+esc(r.reason)+'</p><ul>'+
+  r.evidence.map(e=>'<li>'+esc(e.name)+' · '+esc(e.site)+(e.age===null?' · age unknown':' at age '+e.age)+' · '+esc(e.source)+(e.reference?' ('+esc(e.reference)+')':'')+'</li>').join('')+
+  '</ul><a target="_blank" rel="noreferrer" href="'+esc(r.url)+'">'+esc(r.guideline)+'</a></article>').join('');
  const outcomes=Object.entries(p.canriskOutcomes||{});
  const hasRisk=p.risk!==null&&p.risk!==undefined;
  const riskResults=outcomes.map(([disease,report])=>riskOutcomeHtml({disease,report})).join('');
- $('panel').innerHTML=carrierPanel(f,p)+'<h2>Cancer risk</h2>'+riskResults+(hasRisk?'<div class="record"><b>'+p.risk+'% · '+riskBand(p.risk)+'</b><p>Breast cancer lifetime risk from age 20.</p><small>'+esc(p.riskRef||'Fictional example estimate')+' · NICE CG164</small></div>':outcomes.length?'':'<p>No cancer risk estimate recorded.</p>')+((p.sex==='F'&&!p.diagnoses.length&&p.living)?'<button id="riskInput" class="navlink">Enter reference breast risk</button>':'')+calculationSettingsHtml(p)+'<h3>Testing indications</h3>'+routes(f,p).map(r=>'<div class="record"><b>'+esc(r.code)+'</b><p>'+esc(r.reason)+'</p></div>').join('')+'<details><summary>Coverage and guidance</summary><p>Native review supports selected NHS England indications. Any cancer site can be recorded. Absolute cancer risks and carrier probabilities need a validated model. The breast band uses lifetime risk from age 20 only.</p><a target="_blank" rel="noreferrer" href="'+nice+'">NICE CG164</a> · <a target="_blank" rel="noreferrer" href="'+nhs+'">NHS England v9.2</a></details>';
+ $('panel').innerHTML=carrierPanel(f,p)+'<h2>Cancer risk</h2>'+riskResults+(hasRisk?'<div class="record"><b>'+p.risk+'% · '+riskBand(p.risk)+'</b><p>Breast cancer lifetime risk from age 20.</p><small>'+esc(p.riskRef||'Fictional example estimate')+' · NICE CG164</small></div>':outcomes.length?'':'<p>No cancer risk estimate recorded.</p>')+((p.sex==='F'&&!p.diagnoses.length&&p.living)?'<button id="riskInput" class="navlink">Enter reference breast risk</button>':'')+calculationSettingsHtml(p)+(referralCards?'<h3>Family-history referral review</h3>'+referralCards:'')+'<h3>Testing indications</h3>'+routes(f,p).map(r=>'<div class="record"><b>'+esc(r.code)+'</b><p>'+esc(r.reason)+'</p></div>').join('')+'<details><summary>Coverage and guidance</summary><p>Native review supports selected NHS England indications. Any cancer site can be recorded. Absolute cancer risks and carrier probabilities need a validated model. The breast band uses lifetime risk from age 20 only.</p><a target="_blank" rel="noreferrer" href="'+nice+'">NICE CG164</a> · <a target="_blank" rel="noreferrer" href="'+nhs+'">NHS England v9.2</a></details>';
  act('carrierInput',()=>openCarrierInput(f,p));
  act('printRisk',()=>printCanRiskReport(f,p));
  act('riskInput',()=>modal('Reference breast risk','<p>Use a fictional reference estimate for lifetime breast risk from age 20. Changes to the family history clear it.</p>'+input('pct','Lifetime risk (%)',p.risk,'number','min="0" max="100" step="any" required')+input('ref','Assessment source and date',p.riskRef||'','text','required'),()=>{p.risk=num('pct');p.riskRef=val('ref');save(false)}));

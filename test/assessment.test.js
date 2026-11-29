@@ -79,3 +79,30 @@ test('R430 age cutoff and family-dependent R208 review',()=>{
  assert(has(f,'f','diagnosis before 50'));assert(!has(f,'f','R208'));
  p.diagnoses[0].age=50;assert(!has(f,'f','diagnosis before 50'));
 });
+
+test('assessment suggests specific evidence checks, nearest relatives first',()=>{
+ const f=examples()[2],p=find(f,'carys');
+ for(const person of f.people)person.diagnoses=[];
+ const report=(site,age)=>({site,age,source:'Family reported',ref:''});
+ const setHistory=(id,...diagnoses)=>{
+  const person=find(f,id);delete person.historyStatus;person.diagnoses=diagnoses;
+ };
+ setHistory(p.id,report('Breast cancer',null),report('Breast cancer',null),
+  {site:'Melanoma',age:null,source:'Pathology report',ref:'P-123'});
+ setHistory('elin',report('Breast',41));
+ setHistory('lowri',report('Ovarian',null));
+ setHistory('owain',report('Prostate',null));
+ const distant=f.people.find(q=>q.parents.includes('lowri'));
+ assert.ok(distant);
+ setHistory(distant.id,report('Melanoma',null));
+ const checks=assess([f],1).families[0].people.find(q=>q.id===p.id).checks;
+ assert.equal(checks.filter(s=>s.includes('Breast cancer')).length,1);
+ assert.ok(checks.some(s=>s.includes('Melanoma')&&s.includes('P-123')));
+ const family=checks.filter(s=>s.startsWith('Review the family history reported for'));
+ assert.equal(family.length,3);
+ assert.ok(family[0].includes('Lowri — Ovarian (age at diagnosis unknown)'));
+ assert.ok(family[1].includes('Elin — Breast at age 41'));
+ assert.ok(family[2].includes(distant.name));
+ f.people.reverse();
+ assert.deepEqual(review(f,p),checks);
+});

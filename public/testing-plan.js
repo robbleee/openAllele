@@ -30,6 +30,8 @@ function familyTestingPlan(f){
   }
  }
  cascade.sort((a,b)=>b.downstream.length-a.downstream.length);
- return {cascade,diagnostic};
+ const plan={cascade,diagnostic};
+ const buildQueue=typeof module==='undefined'?familyReviewQueue:require('./family-review').familyReviewQueue;
+ return {...plan,reviewQueue:buildQueue(f,plan)};
 }
 if(typeof module!=='undefined')module.exports={familyTestingPlan};

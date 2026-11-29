@@ -237,6 +237,38 @@ function closeBloodRelative(f,p,q){
  });
  return olderGeneration(p,q)||olderGeneration(q,p);
 }
+// Selected adult family-history referral prompts, evaluated independently of germline testing routes.
+function familyHistoryReferrals(f,p){
+ if(!p.living||p.age===null||p.age<18)return [];
+ const ovarian=[],breast=[];
+ const twin=fraternalTwinOf(f,p);
+ for(const q of f.people){
+  if(q.id===p.id||!q.diagnoses.length)continue;
+  const first=firstDegree(f,p,q)||twin?.id===q.id;
+  if(!first&&!closeBloodRelative(f,p,q))continue;
+  for(const d of q.diagnoses){
+   const site=cancerSite(d.site);
+   const evidence={personId:q.id,name:q.name,site:d.site,age:d.age,source:d.source,reference:d.ref};
+   if(['ovarian','high grade ovarian','high-grade ovarian'].includes(site))ovarian.push(evidence);
+   if(first&&site==='breast'&&(q.sex==='M'||(q.sex==='F'&&d.age!==null&&d.age<40)))breast.push({...evidence,criterion:q.sex==='M'?'male breast cancer':'female breast cancer before age 40'});
+  }
+ }
+ const suggestions=[];
+ if(ovarian.length)suggestions.push({
+  guideline:'NICE NG241 §1.3.1',url:'https://www.nice.org.uk/guidance/ng241/chapter/Recommendations#assessing-the-risk-of-having-a-pathogenic-variant',
+  action:'Review referral to clinical genetics',reason:'Ovarian cancer is recorded in a first- or second-degree biological relative. Review the family history and any previous genetics assessment.',evidence:ovarian
+ });
+ if(breast.length&&!p.diagnoses.some(d=>cancerSite(d.site)==='breast')){
+  const historyConfirmed=p.historyStatus==='unaffected';
+  suggestions.push({
+   guideline:'NICE CG164 §1.3.3',url:nice+'#referral-from-primary-care',
+   action:historyConfirmed?'Review referral to a secondary-care breast service':'Clarify personal breast cancer history',
+   reason:(historyConfirmed?'':'Confirm the person has no personal breast cancer history before applying this referral criterion. ')+
+    'First-degree family history includes '+[...new Set(breast.map(e=>e.criterion))].join(' and ')+'.',evidence:breast
+  });
+ }
+ return suggestions;
+}
 function pancreaticClues(f,p,d){
  if(d.age===null||d.age>=70)return [];
  if(d.age<60)return ['diagnosis before 60'];
@@ -301,15 +333,31 @@ function routes(f,p,context=pedigreeContext(f)){
 }
 function riskBand(v){return v<17?'Near population':v<30?'Moderate':'High'}
 function review(f,p,context=pedigreeContext(f)){
- const checks=[];for(const d of p.diagnoses){
- if(d.age===null)checks.push('Ask the age at diagnosis of '+d.site.toLowerCase()+' cancer.');
- if(d.source==='Family reported')checks.push('Clarify the primary site and age for '+d.site.toLowerCase()+' cancer. If it changes testing or management, seek verification through the local registry or pathology pathway.');
+ const checks=new Set();
+ const diagnosisLabel=d=>d.site.trim()+(d.age===null?' (age at diagnosis unknown)':' at age '+d.age);
+ for(const d of p.diagnoses){
+  if(d.source==='Family reported'){
+   const action=d.age===null?'Ask for the age at diagnosis and confirm the primary site':'Confirm the reported primary site and age';
+   checks.add(action+' for the family-reported diagnosis of '+(d.age===null?d.site.trim():diagnosisLabel(d))+'. Seek verification if it affects this assessment.');
+  }else if(d.age===null){
+   checks.add('Check the age at diagnosis of '+d.site.trim()+' in the '+d.source.toLowerCase()+(d.ref?' ('+d.ref+')':'')+'.');
+  }
  }
- if(p.variant&&!actionableVariant(p))checks.push('Review the germline finding, classification and original laboratory reference before considering cascade testing.');
- if(!p.diagnoses.length&&p.historyStatus!=='unaffected')checks.push('Confirm whether the absence of recorded diagnoses reflects a negative personal cancer history.');
- const unverified=f.people.filter(q=>q.id!==p.id&&context.related(p,q)&&q.diagnoses.some(d=>d.source==='Family reported'));
- if(unverified.length)checks.push('Review family-reported diagnoses in '+unverified.map(q=>q.name).join(', ')+' if they influence this assessment.');
- return checks;
+ if(p.variant&&!actionableVariant(p))checks.add('Review the germline finding, classification and original laboratory reference before considering cascade testing.');
+ if(!p.diagnoses.length&&p.historyStatus!=='unaffected')checks.add('Confirm whether the absence of recorded diagnoses reflects a negative personal cancer history.');
+ const relatives=[];
+ for(const q of f.people){
+  if(q.id===p.id||!context.related(p,q))continue;
+  const reported=q.diagnoses.filter(d=>d.source==='Family reported');
+  if(reported.length)relatives.push({person:q,reported,firstDegree:firstDegree(f,p,q),missingAge:reported.some(d=>d.age===null)});
+ }
+ relatives.sort((a,b)=>Number(b.firstDegree)-Number(a.firstDegree)||Number(b.missingAge)-Number(a.missingAge)||
+  a.person.name.localeCompare(b.person.name)||a.person.id.localeCompare(b.person.id));
+ const relativeChecks=relatives.map(({person,reported})=>{
+  const diagnoses=[...new Set(reported.map(diagnosisLabel))];
+  return 'Review the family history reported for '+person.name+' — '+diagnoses.join(', ')+'. Seek verification if it influences this assessment.';
+ });
+ return [...checks,...relativeChecks];
 }
 const relationshipSlots={mother:'F',father:'M',sister:'F',brother:'M',daughter:'F',son:'M',child:'U','maternal aunt':'F','maternal uncle':'M','paternal aunt':'F','paternal uncle':'M','maternal grandmother':'F','maternal grandfather':'M','paternal grandmother':'F','paternal grandfather':'M'};
 function addRelative(f,base,rel,name){
@@ -342,4 +390,4 @@ function matches(f,p,row){
  return qs;
 }
 
-if(typeof module!=='undefined')module.exports={relativesOf,routes,review,pedigreeContext,actionableVariant,cancerSite,examples,suggestedMatch,matches,addRelative,relationshipSlots,fraternalTwinOf,fraternalPairError,setFraternalTwin,recordedBirthYear};
+if(typeof module!=='undefined')module.exports={closeBloodRelative,familyHistoryReferrals,relativesOf,routes,review,pedigreeContext,actionableVariant,cancerSite,examples,suggestedMatch,matches,addRelative,relationshipSlots,fraternalTwinOf,fraternalPairError,setFraternalTwin,recordedBirthYear};
