@@ -2,7 +2,6 @@ const http=require('node:http');
 const {guides,guideContent}=require('./lib/guides');
 const fs=require('node:fs');
 const path=require('node:path');
-const crypto=require('node:crypto');
 const {validateFamilies}=require('./lib/validate');
 const {assess}=require('./lib/assessment');
 const {connect}=require('./db/connect');
@@ -12,6 +11,9 @@ const port=Number(process.env.PORT||args[args.indexOf('--port')+1])||3000;
 const {engineUrl,calculateCarrier}=require('./lib/carrier-engine');
 const accounts=require('./lib/accounts');
 const assets=new Map([['/canrisk-settings.js',['canrisk-settings.js','text/javascript']],['/boadicea-file.js',['boadicea-file.js','text/javascript']],['/demo-canrisk.js',['demo-canrisk.js','text/javascript']],['/canrisk-file.js',['canrisk-file.js','text/javascript']],['/history-draft.js',['history-draft.js','text/javascript']],['/trees.js',['trees.js','text/javascript']],['/account.js',['account.js','text/javascript']],['/intake.js',['intake.js','text/javascript']],['/intake-ui.js',['intake-ui.js','text/javascript']],['/family-review.js',['family-review.js','text/javascript']],['/testing-plan.js',['testing-plan.js','text/javascript']],['/carrier.js',['carrier.js','text/javascript']],['/',['landing.html','text/html']],['/app',['index.html','text/html']],['/landing.css',['landing.css','text/css']],['/public-account.js',['public-account.js','text/javascript']],['/landing.js',['landing.js','text/javascript']],['/license',['../LICENSE','text/plain']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
+assets.set('/session.js',['session.js','text/javascript']);
+assets.set('/access.js',['access.js','text/javascript']);
+assets.set('/walkthrough',['walkthrough.html','text/html']);
 assets.set('/guide-images.js',['guide-images.js','text/javascript']);
 for(const guide of guides.values()){
   for(const [, , image] of guide.sections){
@@ -24,16 +26,8 @@ function accountCanRiskToken(account){
  if(!account)return null;
  return process.env['KINFIELD_CANRISK_'+accounts.hash(account.workspace_key).toUpperCase()]||null;
 }
-async function workspace(req,res,url){
-  if(!db)return json(res,503,{error:'Database unavailable'});
-  let token=(req.headers.cookie||'').match(/(?:^|;\s*)kinfield_session=([a-f0-9]{64})(?:;|$)/)?.[1];
-  const account=await accounts.identity(db,req);
-  if(!token&&!account){
-    if(req.method!=='GET')return json(res,401,{error:'Open the workspace first'});
-    token=crypto.randomBytes(32).toString('hex');
-    res.setHeader('Set-Cookie','kinfield_session='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000'+(process.env.DYNO?'; Secure':''));
-  }
-  const key=account?.workspace_key||accounts.hash(token);
+async function workspace(req,res,url,account){
+  const key=account.workspace_key;
   const scope=accounts.hash('scope:'+key);
   const reporting=url.pathname==='/api/assessment';
   if(reporting&&req.method!=='GET')return json(res,405,{error:'Read-only resource'});
@@ -78,19 +72,12 @@ const {canRiskRequestedSettings}=require('./public/canrisk-settings');
 const {calculationPedigree}=require('./public/canrisk-file');
 const {calculatePedigree,modelEndpoints}=require('./lib/hosted-canrisk');
 const {calculateExample}=require('./scripts/check-canrisk-api');
-function localExample(req){
- return !db&&!process.env.DYNO&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
-}
-async function hostedCalculation(req,res,tree=false){
+async function hostedCalculation(req,res,account,tree=false){
  if(req.method!=='POST')return json(res,405,{error:'Use POST.'});
  res.setHeader('Cache-Control','no-store');
  if(tree?req.headers['x-kinfield-confirm']!=='send-reviewed-pedigree':req.headers['x-kinfield-example']!=='1')return json(res,403,{error:'Review and confirm the calculation in openAllele.'});
- let savedToken=null;
- if(!localExample(req)){
-  const account=db&&await accounts.identity(db,req);
-  if(!account||req.headers['x-kinfield-scope']!==accounts.hash('scope:'+account.workspace_key))return json(res,403,{error:'Sign in to your openAllele workspace.'});
-  savedToken=accountCanRiskToken(account);
- }
+ if(req.headers['x-kinfield-scope']!==accounts.hash('scope:'+account.workspace_key))return json(res,403,{error:'Sign in to your openAllele workspace.'});
+ const savedToken=accountCanRiskToken(account);
  const match=/^Token ([a-zA-Z0-9_-]{20,200})$/.exec(req.headers.authorization||'');
  const token=req.headers.authorization?match?.[1]:savedToken;
  if(!token)return json(res,401,{error:'Connect your own CanRisk account first.'});
@@ -122,12 +109,33 @@ http.createServer(async(req,res)=>{
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self' https://canrisk.org/auth-token/");
   const url=new URL(req.url,'http://localhost');
   if(url.pathname==='/api/account'||url.pathname.startsWith('/api/account/'))return await accounts.authRoute(db,req,res,url,json);
-  if(['/api/workspace','/api/assessment'].includes(url.pathname))return await workspace(req,res,url);
-  if(url.pathname==='/api/canrisk-calculate')return await hostedCalculation(req,res,true);
-  if(url.pathname==='/api/canrisk-example')return await hostedCalculation(req,res);
-  if(url.pathname==='/api/carrier')return await calculateCarrier(req,res,json);
-  // Preserve workspace links shared before the landing page was introduced.
   const legacyWorkspace=url.pathname==='/'&&['family','person','tab'].some(key=>url.searchParams.has(key));
+  const toolPage=legacyWorkspace||url.pathname==='/app'||url.pathname==='/walkthrough';
+  const toolApi=url.pathname.startsWith('/api/');
+  if(toolPage||toolApi){
+    const account=db&&await accounts.identity(db,req);
+    if(!account){
+      if(toolApi)return json(res,401,{error:'Sign in to use openAllele.'});
+      if(!['GET','HEAD'].includes(req.method))return json(res,405,{error:'Use GET.'});
+      const register=url.searchParams.get('account')==='register';
+      const title=register?'Register':'Sign in';
+      url.searchParams.set('account',register?'login':'register');
+      const switchUrl=url.pathname+'?'+url.searchParams.toString().replaceAll('&','&amp;');
+      const copy=accounts.token(req,'kinfield_session')?'<label><input name="copyGuest" type="checkbox"> Copy this browser’s saved trees</label>':'';
+      const html=fs.readFileSync(path.join(__dirname,'public/access.html'),'utf8')
+        .replaceAll('{{title}}',title).replace('{{mode}}',register?'register':'login')
+        .replace('{{passwordAttrs}}',register?'minlength="15" autocomplete="new-password"':'autocomplete="current-password"')
+        .replace('{{registerFields}}',register?'<small>Use at least 15 characters.</small><label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required></label>'+copy:'')
+        .replace('{{switchLabel}}',register?'Already registered?':'New to openAllele?')
+        .replace('{{switchTitle}}',register?'Sign in':'Register').replace('{{switchUrl}}',()=>switchUrl);
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'});
+      return res.end(req.method==='HEAD'?undefined:html);
+    }
+    if(['/api/workspace','/api/assessment'].includes(url.pathname))return await workspace(req,res,url,account);
+    if(url.pathname==='/api/canrisk-calculate')return await hostedCalculation(req,res,account,true);
+    if(url.pathname==='/api/canrisk-example')return await hostedCalculation(req,res,account);
+    if(url.pathname==='/api/carrier')return await calculateCarrier(req,res,json);
+  }
   const guide=guides.get(url.pathname);
   const asset=guide?['guide.html','text/html']:assets.get(legacyWorkspace?'/app':url.pathname);
   const isWorkspace=asset?.[0]==='index.html';
@@ -135,9 +143,8 @@ http.createServer(async(req,res)=>{
   let data=fs.readFileSync(path.join(__dirname,'public',asset[0]));
   if(guide)data=data.toString().replace('{{title}}',guide.title).replace('{{intro}}',guide.intro).replace('{{guide}}',guideContent(url.pathname));
   if(isWorkspace&&engineUrl())data=data.toString().replace('<main>','<main data-carrier-engine>');
-  if(isWorkspace&&localExample(req))data=data.toString().replace('id="canriskExample" hidden','id="canriskExample"');
   if(isWorkspace&&db)data=data.toString().replace('<html lang="en-GB">','<html lang="en-GB" data-storage="postgres">');
-  res.writeHead(200,{'Content-Type':asset[1]+(asset[1].startsWith('text/')?'; charset=utf-8':''),'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
+  res.writeHead(200,{'Content-Type':asset[1]+(asset[1].startsWith('text/')?'; charset=utf-8':''),'Cache-Control':toolPage?'private, no-store':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
   res.end(req.method==='HEAD'?undefined:data);
  }catch{if(!res.headersSent)json(res,503,{error:'Service temporarily unavailable'});else res.end()}
 }).listen(port,'0.0.0.0');

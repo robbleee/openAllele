@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fbfaf6">
+  <title>Try a fictional case · openAllele</title>
+  <meta name="description" content="Explore a fictional family pedigree, trace the sources behind cancer diagnoses and review genetic findings. Free for noncommercial use.">
+  <link rel="stylesheet" href="/landing.css">
+  <script src="/session.js" defer></script>
+  <script src="/model.js" defer></script>
+  <script src="/intake.js" defer></script>
+  <script src="/history-draft.js" defer></script>
+  <script src="/landing.js" defer></script>
+  <script src="/public-account.js" defer></script>
+</head>
+<body class="walk-home">
+  <header>
+    <a class="wordmark" href="/">openAllele</a>
+    <nav aria-label="Account" id="accountNav">
+      <a href="/app?account=login">Sign in</a>
+      <a class="primary" href="/app?account=register">Register</a>
+    </nav>
+  </header>
+  <main>
+    <div class="walk-intro"><h1>Try Sophie’s case</h1>
+      <p>Turn a fictional family history into a tree, then review testing flags.</p></div>
+    <section class="bench" aria-label="Interactive family history walkthrough">
+      <nav class="steps" aria-label="Walkthrough steps">
+        
+        <button data-step="1" aria-current="step">Enter history</button>
+        <button data-step="2" disabled>Review tree</button>
+        <button data-step="3" disabled>Check testing flags</button>
+      </nav>
+      <div class="stage">
+        <section id="stage1"><h2 tabindex="-1">Enter a family history</h2>
+          <label for="note">Try this fictional note, or edit the relatives, diagnoses and ages.</label>
+          <textarea id="note" maxlength="12000" rows="4" spellcheck="false">My mum Helen had breast cancer at 36. My maternal grandmother Margaret had ovarian cancer at 53. My sister Ruth is unaffected.</textarea>
+          <div class="actions"><button class="primary" id="build">Build from note</button><span>Stays in this browser tab.</span></div>
+          <p role="alert" id="noteError"></p></section>
+        <section id="stage2" hidden><h2 tabindex="-1">Review the family tree</h2>
+          <p>Choose a person to inspect their recorded history.</p>
+          <div class="plot-scroll" tabindex="0" aria-label="Family tree"><div id="plot"></div></div>
+          <div id="personSummary" aria-live="polite"></div><div id="pending"></div>
+          <div class="actions"><button class="primary" id="toFlags">Check testing flags</button><button data-back="1">Edit history</button></div></section>
+        <section id="stage3" hidden><h2 tabindex="-1">Review testing flags</h2>
+          <label for="flagPerson">Whose testing indications do you want to review?</label><select id="flagPerson"></select>
+          <div id="findings" aria-live="polite"></div>
+          <p class="scope">This demo covers selected NHS England testing indications. A flag prompts clinical review.</p>
+          <div class="actions"><button data-back="1">Edit history and try again</button><a class="primary" href="/app">Open full workspace</a></div></section>
+        <noscript>Enable JavaScript to try the walkthrough, or follow the illustrated guides below.</noscript>
+      </div>
+    </section>
+    <section class="resources"><h2>Illustrated guides</h2><nav aria-label="Guides"><a href="/guides/family-history">Build a family history</a><a href="/guides/import">Import a CanRisk tree</a><a href="/guides/risk-review">Review testing and risk</a></nav></section>
+  </main>
+  <footer><span><a href="/license">Free for everyone to use noncommercially.</a> Commercial licences from <a href="https://haem.io">haem.io</a>.</span><a href="https://github.com/robbleee/openAllele">Source on GitHub</a></footer>
+</body></html>

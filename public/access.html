@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{title}} · openAllele</title>
+  <link rel="stylesheet" href="/landing.css">
+  <script defer src="/access.js"></script>
+</head>
+<body>
+  <header><a href="/" class="wordmark">openAllele</a></header>
+  <main class="access">
+    <h1>{{title}}</h1>
+    <form id="access-form" data-mode="{{mode}}">
+      <label>Email address<input name="email" type="email" autocomplete="username" required maxlength="254"></label>
+      <label>Password<input name="password" type="password" {{passwordAttrs}} required maxlength="256"></label>
+      {{registerFields}}
+      <button class="primary">{{title}}</button>
+      <p role="alert" id="access-message"></p>
+    </form>
+    <p>{{switchLabel}} <a id="switch-mode" href="{{switchUrl}}">{{switchTitle}}</a></p>
+  </main>
+</body>
+</html>

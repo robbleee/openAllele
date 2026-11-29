@@ -1,4 +1,15 @@
 'use strict';
+async function aiRequestNotice(){
+ if(!accountEmail)return 'Sign in to use AI assistance.';
+ try{
+  const response=await fetch('/api/account/ai-request',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  if(response.ok)return '';
+  const result=await response.json();
+  if(result.error)return result.error;
+ }catch{}
+ return 'Could not check AI availability. Try again shortly.';
+}
+
 function configureAccount(email){
  const dialog=$('accountDialog'),fields=$('accountFields'),title=$('accountTitle');
  const message=$('accountMessage'),submit=$('accountSubmit'),modes=$('accountModes');
@@ -118,6 +129,7 @@ function configureAccount(email){
     const next=new URL(location.href);next.searchParams.set('confirmEmail',result.confirmation||'unavailable');
     location.replace(next);return;
    }
+   if(stage==='logout')sessionEvents?.postMessage('signed-out');
    location.reload();
   }catch(err){message.textContent=err.message;setBusy(false)}
  };

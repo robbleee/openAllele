@@ -48,6 +48,7 @@ function reviewHistoryIntake(family,base,text,rows,onCreate=null){
    const btn=$('suggest'+i),msg=$('rowMsg'+i);btn.disabled=true;msg.textContent='Checking the on-device model…';
    try{
     if(await LanguageModel.availability()==='unavailable')throw Error();
+    const limitMessage=await aiRequestNotice();if(limitMessage){msg.textContent=limitMessage;return}
     const draft=await modelHistory(r.raw,LanguageModel);
     if(!btn.isConnected||!$('dlg').open)return;
     if(!draft){msg.textContent='The model could not resolve this statement. Review it manually.';return}
