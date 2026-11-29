@@ -44,3 +44,4 @@ CREATE TABLE IF NOT EXISTS kinfield_mail_limits (
 );
 
 ALTER TABLE kinfield_accounts ADD COLUMN IF NOT EXISTS password_hash text;
+ALTER TABLE kinfield_accounts ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;

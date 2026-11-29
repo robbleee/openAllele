@@ -7,6 +7,7 @@ function configureAccount(email){
  $('accountButton').hidden=false;
  $('accountButton').textContent=email?'Account':'Sign in';
  $('registerButton').hidden=!!email;
+ let confirmed=false;
  if(email)document.querySelector('.foot span').textContent='Fictional cases only · Trees are saved to your account.';
  let stage='login',address='',busy=false,copy=false;
  function setBusy(value){
@@ -16,7 +17,27 @@ function configureAccount(email){
  function form(){
   message.textContent='';modes.hidden=stage==='logout';
   if(stage==='logout'){
-   title.textContent='Your account';fields.textContent='Signed in as '+email;submit.textContent='Sign out';return;
+   title.textContent='Your account';fields.textContent='Signed in as '+email;submit.textContent='Sign out';
+   const status=document.createElement('p');status.textContent=confirmed?'Email address confirmed.':'Email address unconfirmed.';fields.append(status);
+   if(!confirmed){
+    const confirm=document.createElement('button');confirm.type='button';confirm.textContent='Confirm email address';
+    confirm.onclick=()=>{stage='confirmation';form()};fields.append(confirm);
+   }
+   return;
+  }
+  if(stage==='confirmation'){
+   modes.hidden=true;title.textContent='Confirm your email address';submit.textContent='Confirm email';
+   fields.textContent='Use an eight-digit confirmation code from the inbox for '+email+'.';
+   fields.insertAdjacentHTML('beforeend',input('emailCode','Confirmation code','','text','required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8"'));
+   const resend=document.createElement('button');resend.type='button';resend.textContent='Send confirmation code';fields.append(resend);
+   resend.onclick=async()=>{
+    if(busy)return;setBusy(true);resend.disabled=true;
+    try{
+     const result=await accountRequest('confirmation/send',{});
+     if(result.confirmed){confirmed=true;stage='logout';form()}
+     else{message.textContent='A new code was sent to '+email+'. It expires in 10 minutes.';$('emailCode').focus()}
+    }catch(err){message.textContent=err.message}finally{setBusy(false);resend.disabled=false}
+   };return;
   }
   const register=stage==='register';
   title.textContent=register?'Create your openAllele account':'Sign in to openAllele';
@@ -42,16 +63,44 @@ function configureAccount(email){
  };
  function open(next){
   if(flushing||pending||blocked){$('notice').textContent='Resolve pending saves before switching accounts.';return}
-  stage=next;form();dialog.showModal();if(stage!=='logout')$('loginEmail').focus();
+  stage=next;form();dialog.showModal();
+  if(stage==='confirmation')$('emailCode').focus();
+  else if(stage!=='logout')$('loginEmail').focus();
+  else fetch('/api/account',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(data=>{
+   if(data?.email===email&&stage==='logout'&&dialog.open){confirmed=data.emailConfirmed;form()}
+  }).catch(()=>{});
+
  }
  $('accountButton').onclick=()=>open(email?'logout':'login');
  $('registerButton').onclick=()=>open('register');
  $('accountCancel').onclick=()=>dialog.close();
  dialog.addEventListener('close',()=>fields.replaceChildren());
  dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault()});
+ const page=new URL(location.href);
+ const registration=page.searchParams.get('confirmEmail');
+ if(registration){
+  page.searchParams.delete('confirmEmail');history.replaceState(null,'',page);
+  if(email){
+   open('confirmation');
+   message.textContent=registration==='sent'?'Your account is ready and you’re signed in.':'Your account is ready. Email delivery was unavailable. Select Send confirmation code to try again.';
+  }
+ }
+ async function accountRequest(action,body){
+  const res=await fetch('/api/account/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const result=await res.json();if(!res.ok)throw Error(result.error||'Please try again.');
+  return result;
+ }
  $('accountForm').onsubmit=async event=>{
   event.preventDefault();if(busy)return;
   if(flushing||pending||blocked){message.textContent='Resolve pending saves before switching accounts.';return}
+  if(stage==='confirmation'){
+   setBusy(true);
+   try{
+    await accountRequest('confirmation/check',{code:$('emailCode').value});
+    confirmed=true;stage='logout';form();
+   }catch(err){message.textContent=err.message}finally{setBusy(false)}
+   return;
+  }
   const register=stage==='register';
   if(register&&$('accountPassword').value!==$('confirmPassword').value){
    message.textContent='Enter the same password in both fields.';$('confirmPassword').focus();return;
@@ -59,8 +108,11 @@ function configureAccount(email){
   const body=stage==='logout'?{}:{email:val('loginEmail'),password:$('accountPassword').value,copyGuest:register&&$('copyGuest').checked};
   setBusy(true);message.textContent=register?'Creating your account…':stage==='login'?'Signing in…':'Signing out…';
   try{
-   const res=await fetch('/api/account/'+stage,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-   if(!res.ok){const result=await res.json();throw Error(result.error||'Please try again.')}
+   const result=await accountRequest(stage,body);
+   if(register){
+    const next=new URL(location.href);next.searchParams.set('confirmEmail',result.confirmation||'unavailable');
+    location.replace(next);return;
+   }
    location.reload();
   }catch(err){message.textContent=err.message;setBusy(false)}
  };

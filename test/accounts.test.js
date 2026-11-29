@@ -10,7 +10,7 @@ test('password-protected workspaces follow the account across devices, keep rece
  let server;
  try{
   await migrate(db);
-  server=spawn(process.execPath,[require.resolve('../server')],{env:{...process.env,PORT:'54973',DATABASE_URL:process.env.KINFIELD_TEST_DATABASE_URL},stdio:'ignore'});
+  server=spawn(process.execPath,[require.resolve('../server')],{env:{...process.env,PORT:'54973',MAILGUN_API_KEY:'',DATABASE_URL:process.env.KINFIELD_TEST_DATABASE_URL},stdio:'ignore'});
   const api='http://127.0.0.1:54973/api';
   async function request(path,cookie='',body=null,method=body?'POST':'GET'){
    return fetch(api+path,{method,headers:{cookie,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
@@ -22,10 +22,14 @@ test('password-protected workspaces follow the account across devices, keep rece
   const mail='account-a@example.test';
   const password=' a fictional password for a test ';
   const login=await request('/account/register',guest,{email:mail,password,copyGuest:true});
-  assert.equal(login.status,200);const session=login.headers.getSetCookie()[0].split(';')[0];
+  assert.equal(login.status,200);assert.equal((await login.json()).confirmation,'unavailable');const session=login.headers.getSetCookie()[0].split(';')[0];
   assert.equal((await request('/account/register','',{email:mail,password:'different secret value'})).status,409);
   assert.equal((await request('/account/login','',{email:mail,password:'wrong'})).status,401);
   assert.equal((await request('/account/code','',{email:mail})).status,404);
+  assert.equal((await request('/account/confirmation/send','',{})).status,401);
+  assert.equal((await request('/account/confirmation/send',session,{})).status,503);
+  assert.equal((await request('/account/confirmation/check',session,{code:'11111111'})).status,422);
+  assert.equal((await(await request('/account',session)).json()).emailConfirmed,false);
   const saved=await(await request('/workspace',session)).json();
   const example=(cookie,scope)=>fetch(api+'/canrisk-example',{method:'POST',headers:{cookie,'X-Kinfield-Example':'1','X-Kinfield-Scope':scope}});
   assert.equal((await example('',saved.scope)).status,403);
