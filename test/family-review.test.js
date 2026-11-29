@@ -16,7 +16,8 @@ test('a missing age in a deceased parent can change the adult child’s referral
  assert.equal(queue[0].id,'parent');
  assert.equal(queue[0].priority,'Decision-changing detail');
  const [detail]=queue[0].details;
- assert.match(detail.assumption,/39/);
+ assert.match(detail.question,/before age 40/);
+ assert.deepEqual(detail.bands.map(b=>[b.min,b.max,b.changes.length]),[[0,39,1],[40,65,0]]);
  assert.deepEqual(detail.changes.map(c=>c.personId),['adult']);
  assert.match(detail.changes[0].added[0],/CG164/);
  f.people[0].diagnoses[0].age=39;
@@ -31,7 +32,9 @@ test('removing reported evidence must change the action even with another matchi
  assert.ok(row.details[0].changes.every(c=>c.removed.some(a=>a.includes('NG241'))));
  p.diagnoses.push(dx('Ovarian',45,'Clinical record'));
  row=familyTestingPlan(f).reviewQueue.find(r=>r.id===p.id);
- assert.deepEqual(row.details,[]);
+ assert.deepEqual(row.details[0].changes,[]);
+ assert.deepEqual(row.details[0].retained.map(c=>c.personId),['adult','child']);
+ assert.ok(row.details[0].retained.every(c=>c.recommendations.every(r=>r.reason.includes('Clinical record'))));
  assert.equal(row.priority,'Missing information');
 });
 test('first family review reflects downstream reach and changes after a confirmed result',()=>{
@@ -49,4 +52,48 @@ test('reviewed classification is conditional on a referenced report',()=>{
  p.labRef='';
  row=familyTestingPlan(f).reviewQueue.find(r=>r.id===p.id);
  assert.deepEqual(row.details,[]);
+});
+test('age intervals agree at every age with direct evaluation, including simultaneous cutoffs',()=>{
+ const f=family(),p=f.people[0];p.living=true;p.diagnoses[0].tripleNegative=true;
+ const detail=familyTestingPlan(f).reviewQueue.find(r=>r.id===p.id).details.find(d=>d.kind==='ageRanges');
+ assert.deepEqual(detail.bands.map(b=>[b.min,b.max]),[[0,39],[40,59],[60,65]]);
+ const {routes,familyHistoryReferrals}=require('../public/model');
+ for(let age=0;age<=65;age++){
+  p.diagnoses[0].age=age;
+  const {changes}=detail.bands.find(b=>b.min<=age&&age<=b.max);
+  for(const q of f.people){
+   const expected=[...routes(f,q).filter(r=>r.diagnosticCandidate).map(r=>r.code),
+    ...familyHistoryReferrals(f,q).filter(r=>r.action.startsWith('Review referral')).map(r=>r.guideline+' · '+r.action)].sort();
+   assert.deepEqual(changes.find(c=>c.personId===q.id)?.added??[],expected);
+  }
+ }
+});
+test('joint prompt only includes recommendations that require both answers',()=>{
+ const f=family(),p=f.people[1];p.age=null;delete p.historyStatus;
+ f.people[0].diagnoses=[dx('Breast',36,'Pathology report'),dx('Ovarian',40,'Clinical record')];
+ const row=familyTestingPlan(f).reviewQueue.find(r=>r.id===p.id);
+ const joint=row.details.find(d=>d.kind==='joint');
+ assert.equal(joint.changes[0].added.length,1);
+ assert.match(joint.changes[0].added[0],/CG164/);
+ assert.ok(row.details.some(d=>d!==joint&&d.changes.some(c=>c.added.some(a=>a.includes('NG241')))));
+ p.age=18;
+ assert.ok(!familyTestingPlan(f).reviewQueue.flatMap(r=>r.details).some(d=>d.kind==='joint'));
+});
+test('rule-out comparison distinguishes lost and independently supported referrals in the same family',()=>{
+ const f=family();f.people[0].diagnoses=[dx('Ovarian',40)];
+ f.people[2].diagnoses=[dx('Ovarian',44,'Pathology report')];delete f.people[2].historyStatus;
+ const before=structuredClone(f);
+ const report=assess([f],0).families[0].testingPlan.reviewQueue.find(r=>r.id==='parent').details.find(d=>d.kind==='ruleOut');
+ assert.deepEqual(report.changes.map(c=>c.personId),['adult']);
+ const child=report.retained.find(c=>c.personId==='child');
+ assert.match(child.recommendations[0].reason,/partner.*Pathology report/);
+ assert.deepEqual(f,before);
+});
+test('missing facts across two people can change a referral together',()=>{
+ const f=family();delete f.people[1].historyStatus;
+ const details=familyTestingPlan(f).reviewQueue.find(r=>r.id==='parent').details;
+ assert.equal(details.length,1);
+ assert.equal(details[0].kind,'joint');
+ assert.equal(details[0].changes[0].personId,'adult');
+ assert.match(details[0].changes[0].added[0],/CG164/);
 });

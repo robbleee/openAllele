@@ -364,12 +364,19 @@ function renderTestingPlan(f){
  (plan.diagnostic.length?'<p><strong>'+names(plan.diagnostic)+'</strong> · affected relative'+(plan.diagnostic.length>1?'s':'')+' for diagnostic review · '+esc([...new Set(plan.diagnostic.map(r=>r.test.split(' · ')[0]))].join(', '))+'</p>':'')+
  (highlighted.length?'<details class="testing-details" '+(wasOpen?'open':'')+'><summary>View family testing plan</summary><p>Gold outlines mark the people highlighted above. Confirm availability, consent and clinical urgency before choosing the order.</p>'+section(plan.cascade,'Known familial variant')+section(plan.diagnostic,'Diagnostic testing')+'<a href="https://www.england.nhs.uk/publication/national-genomic-test-directories/" target="_blank" rel="noreferrer">NHS England test directory</a></details>':'<p>No first candidate identified by the supported rules. Review personal diagnoses, prior laboratory reports and the availability of affected relatives.</p>');
  const rows=plan.reviewQueue;
+ const renderChanges=changes=>changes.length?'<ul>'+changes.map(c=>'<li>'+esc(c.name)+' · '+
+  [...c.added.map(a=>'Adds '+a),...c.removed.map(a=>'Removes '+a)].map(esc).join(' · ')+'</li>').join('')+'</ul>':'<p>No change to current recommendations.</p>';
+ const detailBody=d=>{
+  if(d.bands)return d.bands.map(b=>'<b>Age '+b.min+(b.min===b.max?'':'–'+b.max)+'</b>'+renderChanges(b.changes)).join('');
+  const retained=d.retained?.length?'<details><summary>Recommendations that still hold</summary>'+
+   d.retained.map(c=>'<p><b>'+esc(c.name)+'</b></p><ul>'+c.recommendations.map(r=>'<li>'+esc(r.action)+' · '+esc(r.reason)+'</li>').join('')+'</ul>').join('')+'</details>':'';
+  return renderChanges(d.changes)+retained+(d.kind==='ruleOut'&&!retained?'<p>No current recommendation remains in this comparison.</p>':'');
+ };
  const queueRow=r=>'<article><button data-id="'+esc(r.id)+'" data-area="Risk &amp; testing">'+esc(r.name)+'</button><strong>'+esc(r.priority)+'</strong>'+
   (r.actions.length?'<p>'+r.actions.map(esc).join(' · ')+'</p>':'')+
   (r.downstreamCount?'<p>Targeted testing could clarify inheritance for '+r.downstreamCount+' descendants.</p>':'')+
   (r.gaps.length?'<p>To check · '+r.gaps.map(esc).join(', ')+'</p>':'')+
-  r.details.map(d=>'<details><summary>'+esc(d.question)+'</summary><p>'+esc(d.assumption)+'</p><ul>'+
-   d.changes.map(c=>'<li>'+esc(c.name)+' · '+[...c.added.map(a=>'Adds '+a),...c.removed.map(a=>'Removes '+a)].map(esc).join(' · ')+'</li>').join('')+'</ul></details>').join('')+'</article>';
+  r.details.map(d=>'<details><summary>'+esc(d.question)+'</summary><p>'+esc(d.assumption)+'</p>'+detailBody(d)+'</details>').join('')+'</article>';
  box.insertAdjacentHTML('afterbegin','<h3>Who to review first</h3>'+(rows.length?
   '<p>Current recommendations come first, then details that could change a decision. Ties favour more descendants reached by targeted testing, then more people whose recommendations could change.</p>'+
   queueRow(rows[0])+(rows.length>1?'<details><summary>Remaining family reviews ('+(rows.length-1)+')</summary>'+rows.slice(1).map(queueRow).join('')+'</details>':''):
