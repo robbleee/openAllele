@@ -33,20 +33,28 @@ function renderTreeLibrary(){
   const group=families.map((family,index)=>({family,index})).filter(({family})=>examplesIndex.some(e=>family.index===e.index&&family.code===e.code)===demo);
   if(!group.length)continue;
   const section=document.createElement('section');section.className='tree-group';
-  section.innerHTML='<h2>'+(demo?'Demo trees':'Saved trees')+'</h2><div class="tree-cards"></div>';
+  const label=demo?'Demo trees':'Saved trees';
+  section.innerHTML='<div class="tree-group-heading"><h2>'+label+'</h2></div>'+
+   '<table class="tree-table" aria-label="'+label+'"><thead><tr><th scope="col">Family tree</th><th class="index-column" scope="col">Index patient</th><th scope="col">People</th><th class="notes-column" scope="col">Notes</th><th scope="col">Actions</th></tr></thead><tbody></tbody></table>';
+  const rows=section.querySelector('tbody');
   if(demo&&group.length>1){
    const remove=document.createElement('button');remove.type='button';remove.className='remove-demos';remove.textContent='Delete all demo trees';
-   section.querySelector('h2').append(remove);
+   section.querySelector('.tree-group-heading').append(remove);
    remove.onclick=()=>confirmTreeDeletion(group.map(item=>item.family));
   }
   for(const {family:f,index} of group){
    const total=(f.notes||[]).length+f.people.reduce((n,p)=>n+(p.notes||[]).length,0);
-   const card=document.createElement('article');card.className='tree-entry';
-   card.innerHTML='<button type="button" class="open-tree"><strong>'+esc(f.name)+'</strong><span>'+f.people.length+' '+(f.people.length===1?'person':'people')+' · '+total+' '+(total===1?'note':'notes')+'</span><small>Index patient · '+esc(f.people.find(q=>q.id===f.index).name)+'</small></button><button type="button" class="delete-tree">Delete</button>';
-   card.querySelector('.open-tree').onclick=()=>openTree(index);
-   card.querySelector('.delete-tree').setAttribute('aria-label','Delete '+f.name);
-   card.querySelector('.delete-tree').onclick=()=>confirmTreeDeletion([f]);
-   section.querySelector('.tree-cards').append(card);
+   const patient=esc(f.people.find(q=>q.id===f.index).name);
+   const row=document.createElement('tr');
+   row.innerHTML='<th scope="row"><button type="button" class="open-tree"><strong>'+esc(f.name)+'</strong></button>'+
+    '<small class="tree-mobile-detail">Index patient: '+patient+' · '+total+(total===1?' note':' notes')+'</small></th>'+
+    '<td class="index-column">'+patient+'</td><td>'+f.people.length+'</td><td class="notes-column">'+total+'</td>'+
+    '<td><button type="button" class="delete-tree">Delete</button></td>';
+   row.querySelector('.open-tree').onclick=()=>openTree(index);
+   const remove=row.querySelector('.delete-tree');
+   remove.setAttribute('aria-label','Delete '+f.name);
+   remove.onclick=()=>confirmTreeDeletion([f]);
+   rows.append(row);
   }
   list.append(section);
  }
