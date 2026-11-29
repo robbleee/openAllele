@@ -12,6 +12,13 @@ const port=Number(process.env.PORT||args[args.indexOf('--port')+1])||3000;
 const {engineUrl,calculateCarrier}=require('./lib/carrier-engine');
 const accounts=require('./lib/accounts');
 const assets=new Map([['/canrisk-settings.js',['canrisk-settings.js','text/javascript']],['/boadicea-file.js',['boadicea-file.js','text/javascript']],['/demo-canrisk.js',['demo-canrisk.js','text/javascript']],['/canrisk-file.js',['canrisk-file.js','text/javascript']],['/history-draft.js',['history-draft.js','text/javascript']],['/trees.js',['trees.js','text/javascript']],['/account.js',['account.js','text/javascript']],['/intake.js',['intake.js','text/javascript']],['/intake-ui.js',['intake-ui.js','text/javascript']],['/family-review.js',['family-review.js','text/javascript']],['/testing-plan.js',['testing-plan.js','text/javascript']],['/carrier.js',['carrier.js','text/javascript']],['/',['landing.html','text/html']],['/app',['index.html','text/html']],['/landing.css',['landing.css','text/css']],['/public-account.js',['public-account.js','text/javascript']],['/landing.js',['landing.js','text/javascript']],['/license',['../LICENSE','text/plain']],['/app.js',['app.js','text/javascript']],['/model.js',['model.js','text/javascript']],['/scenario.js',['scenario.js','text/javascript']]]);
+assets.set('/guide-images.js',['guide-images.js','text/javascript']);
+for(const guide of guides.values()){
+  for(const [, , image] of guide.sections){
+    const file='guide-images/'+image+'.webp';
+    assets.set('/'+file,[file,'image/webp']);
+  }
+}
 const json=(res,status,obj)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(obj));
 function accountCanRiskToken(account){
  if(!account)return null;
@@ -130,7 +137,7 @@ http.createServer(async(req,res)=>{
   if(isWorkspace&&engineUrl())data=data.toString().replace('<main>','<main data-carrier-engine>');
   if(isWorkspace&&localExample(req))data=data.toString().replace('id="canriskExample" hidden','id="canriskExample"');
   if(isWorkspace&&db)data=data.toString().replace('<html lang="en-GB">','<html lang="en-GB" data-storage="postgres">');
-  res.writeHead(200,{'Content-Type':asset[1]+'; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
+  res.writeHead(200,{'Content-Type':asset[1]+(asset[1].startsWith('text/')?'; charset=utf-8':''),'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
   res.end(req.method==='HEAD'?undefined:data);
  }catch{if(!res.headersSent)json(res,503,{error:'Service temporarily unavailable'});else res.end()}
 }).listen(port,'0.0.0.0');
