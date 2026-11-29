@@ -77,6 +77,11 @@ function configureAccount(email){
  dialog.addEventListener('close',()=>fields.replaceChildren());
  dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault()});
  const page=new URL(location.href);
+ const requestedMode=page.searchParams.get('account');
+ if(requestedMode==='login'||requestedMode==='register'){
+  page.searchParams.delete('account');history.replaceState(null,'',page);
+  if(!email&&!page.searchParams.has('confirmEmail'))open(requestedMode);
+ }
  const registration=page.searchParams.get('confirmEmail');
  if(registration){
   page.searchParams.delete('confirmEmail');history.replaceState(null,'',page);

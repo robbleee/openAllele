@@ -12,18 +12,18 @@
 </head>
 <body>
   <header>
-    <div class="utility">
-      <span class="imprint"><span class="pedigree-mark" aria-hidden="true">●─┬─□</span> Family history workspace</span>
-      <nav aria-label="Main navigation"><a href="https://github.com/robbleee/openAllele">GitHub</a><a href="/app">Open workspace</a></nav>
-    </div>
-    <div class="masthead">
-      <h1>openAllele</h1>
-      <div class="deck"><p>Draw a family tree. Trace the evidence behind a cancer history.</p><a href="#access">Free for noncommercial use</a></div>
-    </div>
+    <h1>openAllele</h1>
+    <nav aria-label="Account" id="accountNav">
+      <a href="/app?account=login">Sign in</a>
+      <a class="primary" href="/app?account=register">Register</a>
+    </nav>
   </header>
   <main>
     <section aria-labelledby="family">
-      <div class="case-heading"><div><p class="case-id">FM–014 / Fictional case</p><h2 id="family">The Morgan family</h2></div><p class="instruction">Select a relative to read their record.</p></div>
+      <div class="case-heading">
+        <div><h2 id="family">The Morgan family</h2><p>A fictional pedigree. Select a relative to explore their history.</p></div>
+        <a href="/app">Open workspace <span aria-hidden="true">↗</span></a>
+      </div>
       <div class="spread">
         <figure aria-label="Three generations of the Morgan family">
           <div class="tree">
@@ -41,11 +41,7 @@
         </aside>
       </div>
     </section>
-    <section class="work" aria-labelledby="work"><h2 id="work">Working with a pedigree</h2>
-      <div><p>Helen and her sister Ruth both have a breast cancer diagnosis in the tree. Helen’s entry cites a pathology report. Ruth’s comes from the family. Open either record above to see where that distinction is kept.</p>
-      <p>In the workspace you can add relatives, record diagnoses and genetic findings, and try a change in the what-if calculator to see how it affects the testing review.</p><a class="launch" href="/app">Try the workspace</a></div>
-    </section>
   </main>
-  <footer id="access"><div><h2>Access &amp; source</h2><p>Free for everyone to use, adapt and share for noncommercial purposes. Commercial use requires a separate licence from <a href="https://haem.io">haem.io</a>.</p></div><nav aria-label="Source and licence"><a href="https://github.com/robbleee/openAllele">Source on GitHub</a><a href="/license">Read the licence</a></nav></footer>
+  <footer><a href="/license">Free for noncommercial use</a><a href="https://github.com/robbleee/openAllele">GitHub</a></footer>
 </body>
 </html>
