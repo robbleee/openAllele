@@ -83,7 +83,9 @@ async function hostedExample(req,res){
  const match=/^Token ([a-zA-Z0-9_-]{20,200})$/.exec(req.headers.authorization||'');
  const token=req.headers.authorization?match?.[1]:savedToken;
  if(!token)return json(res,401,{error:'Connect your own CanRisk account first.'});
- try{return json(res,200,await calculateExample(token))}
+ const model=req.headers['x-kinfield-model']||'breast';
+ if(!['breast','ovarian'].includes(model))return json(res,422,{error:'Select a supported model.'});
+ try{return json(res,200,await calculateExample(token,model))}
  catch(err){
   if([401,403].includes(err.status))return json(res,401,{error:'Cambridge declined this token. Connect your CanRisk account again.'});
   return json(res,502,{error:'Cambridge did not return a verified example result.'});

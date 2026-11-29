@@ -91,38 +91,54 @@ function readCanRiskFile(text){
  return Array.from(trees.values());
 }
 
+const nativeCanRiskColumns='FamID Name Target IndivID FathID MothID Sex MZtwin Dead Age Yob BC1 BC2 OC PRO PAN Ashkn BRCA1 BRCA2 PALB2 ATM CHEK2 BARD1 RAD51D RAD51C BRIP1 HOXB13 ER:PR:HER2:CK14:CK56'.split(' ');
+function canRiskData(f){
+ return f.canrisk||{version:'##CanRisk 4.0',columns:nativeCanRiskColumns,headers:[]};
+}
+function canRiskSource(f){
+ return f.canrisk?.original?readCanRiskFile(f.canrisk.original)[0]:{index:f.index,people:[]};
+}
+function canRiskExportIds(f){
+ const code=f.canrisk?.original?f.code:String(f.code).replace(/[^a-zA-Z0-9]/g,'').slice(-13);
+ const original=new Set(canRiskSource(f).people.map(p=>p.id));
+ const ids=new Map(),used=new Set();
+ for(const person of f.people){
+  let key=person.id;
+  if(!original.has(key)&&!(/^[A-Za-z0-9]{1,7}$/.test(key)&&key!=='0')){
+   let hash=2166136261;
+   for(const c of key)hash=Math.imul(hash^c.charCodeAt(0),16777619);
+   key=(hash>>>0).toString(36).padStart(7,'0');
+  }
+  if(used.has(key))throw Error('Two people would have the same CanRisk ID. Review the identifiers before export.');
+  used.add(key);ids.set(person.id,key);
+ }
+ return {code,ids};
+}
 // Rebuild the imported family's model inputs from the current pedigree. Never
 // synthesize a missing parent, invent a genotype, or change a model target silently.
 function currentCanRiskInput(f){
- const data=f.canrisk,source=readCanRiskFile(data.original)[0];
+ const data=canRiskData(f),source=canRiskSource(f);
  const people=new Map(f.people.map(p=>[p.id,p])),original=new Map(source.people.map(p=>[p.id,p]));
  const columns=data.columns.map(k=>k.toLowerCase());
- const ids=new Map();
- const usedIds=new Set(original.keys());
- let sequence=1;
- for(const p of f.people){
-  let key=p.id;
-  if(!original.has(key)&&(!/^[A-Za-z0-9]{1,7}$/.test(key)||usedIds.has(key))){
-   do{key='K'+sequence++}while(usedIds.has(key));
-  }
-  ids.set(p.id,key);usedIds.add(key);
- }
+ const {code,ids}=canRiskExportIds(f);
  const out=[data.version,...data.headers,'##'+data.columns.join('\t')];
  if(f.index!==source.index)throw Error('The target changed. Review target-specific risk factors in CanRisk before exporting.');
  for(const p of f.people){
   const old=original.get(p.id);
   const fail=msg=>{throw Error(p.name+' · '+msg)};
-  if(p.variant!==(old?.variant||'')||p.familialKey||p.variantClass&&p.variantClass!=='unreviewed')fail('The germline record changed. Reconcile the coded gene tests in CanRisk.');
+  const codedVariant=p.canriskEdits?canRiskVariant(data.columns,modelPersonValues(data.columns,old,p)):old?.variant||'';
+  if(p.variant!==codedVariant||p.familialKey||p.variantClass&&p.variantClass!=='unreviewed')fail('The germline record changed. Reconcile the coded gene tests in CanRisk.');
   if(!['F','M'].includes(p.sex)||/[\t\r\n]/.test(p.name))fail('Sex or name cannot be represented in this file.');
   if(p.age===0)fail('CanRisk uses 0 for an unspecified follow-up age.');
-  const values=old?[...old.canriskValues]:columns.map(k=>{
+  const values=old?modelPersonValues(data.columns,old,p):columns.map(k=>{
    if(k==='er:pr:her2:ck14:ck56')return '0:0:0:0:0';
    if(/^(brca[12]|palb2|atm|chek2|bard1|rad51[cd]|brip1|hoxb13)$/.test(k))return '0:0';
    if(!'famid name target individ fathid mothid sex mztwin dead age yob bc1 bc2 oc pro pan ashkn'.split(' ').includes(k))fail('Review the additional input column '+k+' before exporting a new person.');
    return '0';
   });
+  if(!old&&p.canriskEdits)for(const [k,v] of Object.entries(p.canriskEdits))values[columns.indexOf(k.toLowerCase())]=v;
   const put=(k,v)=>{values[columns.indexOf(k)]=String(v)};
-  put('famid',f.code);put('individ',ids.get(p.id));put('target',p.id===f.index?1:0);
+  put('famid',code);put('individ',ids.get(p.id));put('target',p.id===f.index?1:0);
   put('name',p.name);put('sex',p.sex);put('age',p.age??0);put('dead',p.living?0:1);
   if(p.parents.length===1)fail('CanRisk requires both biological parents or neither.');
   const parents=p.parents.map(k=>people.get(k));
@@ -149,4 +165,65 @@ function currentCanRiskInput(f){
  readCanRiskFile(output);
  return output;
 }
-if(typeof module!=='undefined')module.exports={readCanRiskFile,currentCanRiskInput};
+if(typeof module!=='undefined')module.exports={readCanRiskFile,currentCanRiskInput,canRiskExportIds};
+
+const canRiskFactors=[
+ ['Menarche','Age at first period','age'],['Parity','Number of children','integer'],
+ ['First_live_birth','Age at first live birth','age'],['Menopause','Age at menopause (N for pre-menopause)','menopause'],
+ ['OC_use','Oral contraception (N, F:years or C:years)','oc'],['MHT_use','Menopausal hormone therapy','N F E C'],
+ ['BMI','Body mass index','number'],['Alcohol','Alcohol (grams per day)','number'],['Height','Height (cm)','number'],
+ ['BIRADS','BI-RADS density','a b c d 1 2 3 4'],['Stratus','Stratus density (%)','percent'],['Volpara','Volpara density (%)','percent'],
+ ['TL','Tubal ligation','Y N'],['Endo','Endometriosis','Y N'],['Ethnicity','UK ethnic group; background','ethnicity'],
+ ['PRS_BC','Breast polygenic risk score','prs'],['PRS_OC','Ovarian polygenic risk score','prs'],['PRS_PC','Prostate polygenic risk score','prs']
+];
+function updateCanRiskFactor(headers,key,input){
+ const type=canRiskFactors.find(f=>f[0]===key)?.[2];
+ if(!type)throw Error('Unknown risk factor.');
+ const value=input.trim();
+ if(value&&value!=='NA'){
+  const numeric=/^(?:\d+\.?\d*|\.\d+)$/.test(value)&&Number.isFinite(Number(value));
+  const integer=/^\d+$/.test(value);
+  const age=integer&&Number(value)<=120;
+  const prs=/^alpha=(0(?:\.\d+)?|1(?:\.0+)?),\s*zscore=(-?(?:\d+(?:\.\d+)?|\.\d+))$/.exec(value);
+  const valid={integer,age,number:numeric,percent:numeric&&Number(value)<=100,menopause:age||value==='N',
+   oc:/^(N|[FC]:\d+)$/.test(value),prs:!!prs&&Number.isFinite(Number(prs[2])),
+   ethnicity:/^(Unknown|(White|Mixed\/Multiple ethnic groups|Asian or Asian British|Black or Black British|Other ethnic group);[^;\r\n\t#]{1,120})$/i.test(value)};
+  if(!(Object.hasOwn(valid,type)?valid[type]:type.split(' ').includes(value)))throw Error('Check the value for '+key+'.');
+ }
+ const prefix='##'+key.toLowerCase()+'=';
+ const result=headers.filter(line=>!line.toLowerCase().startsWith(prefix));
+ if(value)result.push('##'+key+'='+value);
+ return result;
+}
+if(typeof module!=='undefined')module.exports.updateCanRiskFactor=updateCanRiskFactor;
+
+function modelPersonValues(columns,original,person){
+ const overrides=person.canriskEdits||{};
+ return columns.map((key,i)=>overrides[key]??original?.canriskValues[i]??(key.toLowerCase()==='er:pr:her2:ck14:ck56'?'0:0:0:0:0':/^(brca[12]|palb2|atm|chek2|bard1|rad51[cd]|brip1|hoxb13)$/i.test(key)?'0:0':'0'));
+}
+function canRiskVariant(columns,values){
+ const entries=columns.flatMap((key,i)=>/^(BRCA[12]|PALB2|ATM|CHEK2|BARD1|RAD51[CD]|BRIP1|HOXB13)$/i.test(key)&&!['0:0','0'].includes(values[i])?[key+' '+values[i]]:[]);
+ return entries.length?'CanRisk input · '+entries.join(', '):'';
+}
+function setCanRiskIndividualField(f,p,key,value){
+ const data=canRiskData(f);
+ if(!data.columns.includes(key))throw Error('Unknown model field.');
+ const k=key.toLowerCase(),isGene=/^(brca[12]|palb2|atm|chek2|bard1|rad51[cd]|brip1|hoxb13)$/.test(k);
+ if(isGene){
+  const valid=k==='hoxb13'?/^(0:0|T:(HOM|HET|N))$/:/^(0:0|[ST]:[PN])$/;
+  if(!valid.test(value))throw Error('Choose a supported genetic test and result.');
+  if(p.labRef||p.familialKey||(p.variantClass&&p.variantClass!=='unreviewed'))throw Error('This record has reviewed laboratory evidence. Reconcile its classification before changing model test codes.');
+ }else{
+  const patterns={yob:/^(0|[1-9][0-9]{3})$/,ashkn:/^[01]$/,mztwin:/^[0-9A]$/,'er:pr:her2:ck14:ck56':/^[0NP](:[0NP]){4}$/};
+  if(!patterns[k]?.test(value))throw Error('Invalid model input.');
+ }
+ const source=canRiskSource(f).people.find(person=>person.id===p.id);
+ if(isGene&&p.variant&&p.variant!==canRiskVariant(data.columns,modelPersonValues(data.columns,source,p)))throw Error('Review the existing germline finding before changing its model test codes.');
+ const base=source?.canriskValues[data.columns.indexOf(key)];
+ const edits={...p.canriskEdits,[key]:value};
+ if(value===base)delete edits[key];
+ if(Object.keys(edits).length)p.canriskEdits=edits;else delete p.canriskEdits;
+ if(isGene)p.variant=canRiskVariant(data.columns,modelPersonValues(data.columns,source,p));
+ if(k==='mztwin')p.canriskTwin=value;
+}
+if(typeof module!=='undefined')module.exports.setCanRiskIndividualField=setCanRiskIndividualField;

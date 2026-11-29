@@ -116,17 +116,21 @@ function loadCanRisk(){
  };
 }
 function showCanRiskInput(){
- const f=fam(),data=f.canrisk;
- modal('Imported CanRisk input','<p>'+esc(data.version)+' · '+esc(f.code)+'</p><p>These are the values from the uploaded file. Kinfield edits are saved in My trees.</p>'+
-  '<details><summary>Target risk factors</summary>'+data.headers.map(h=>'<p>'+esc(h.replace(/^#+/,''))+'</p>').join('')+(data.headers.length?'':'<p>No header risk factors supplied.</p>')+'</details>'+
-  '<label for="sourcePerson">Individual input</label><select id="sourcePerson"></select><dl id="sourceValues"></dl><button id="currentInput" type="button">Save current CanRisk input</button> <button id="sourceDownload" type="button">Download original pedigree</button> <a href="https://www.canrisk.org/canrisk_tool/" target="_blank" rel="noreferrer">Open CanRisk</a>',()=>{},'Done');
- const source=readCanRiskFile(data.original)[0];
- $('sourcePerson').innerHTML=opts(source.people.map(p=>[p.id,p.name+' · '+p.id]),source.people.some(p=>p.id===id)?id:source.index);
+ const f=fam(),data=canRiskData(f);
+ modal('CanRisk input','<p>'+esc(data.version)+' · '+esc(f.code)+'</p><p>Individual inputs below show current model values. Save current CanRisk input to include your pedigree and target risk-factor edits.</p>'+
+  '<button type="button" id="editFactors">Edit target risk factors</button><details><summary>Current target risk factors</summary>'+data.headers.map(h=>'<p>'+esc(h.replace(/^#+/,''))+'</p>').join('')+(data.headers.length?'':'<p>No header risk factors supplied.</p>')+'</details>'+
+  '<label for="sourcePerson">Individual input</label><select id="sourcePerson"></select><button id="editModelPerson" type="button">Edit individual inputs</button><dl id="sourceValues"></dl><button id="currentInput" type="button">Save current CanRisk input</button> <button id="sourceDownload" type="button">Download original pedigree</button> <a href="https://www.canrisk.org/canrisk_tool/" target="_blank" rel="noreferrer">Open CanRisk</a>',()=>{},'Done');
+ act('editFactors',()=>editCanRiskFactors(f));
+ const source=canRiskSource(f);
+ $('sourceDownload').hidden=!data.original;
+ $('sourcePerson').innerHTML=opts(f.people.map(p=>[p.id,p.name+' · '+p.id]),id);
  function fields(){
-  const p=source.people.find(q=>q.id===$('sourcePerson').value);
-  $('sourceValues').innerHTML=data.columns.map((name,i)=>'<div><dt>'+esc(name)+'</dt><dd>'+esc(p.canriskValues[i])+'</dd></div>').join('');
+  const p=f.people.find(q=>q.id===$('sourcePerson').value);
+  const values=modelPersonValues(data.columns,source.people.find(q=>q.id===p.id),p);
+  $('sourceValues').innerHTML=data.columns.map((name,i)=>['name','famid','individ','fathid','mothid','target','sex','dead','age','bc1','bc2','oc','pro','pan'].includes(name.toLowerCase())?'':'<div><dt>'+esc(name)+'</dt><dd>'+esc(values[i])+'</dd></div>').join('');
  }
  fields();$('sourcePerson').onchange=fields;
+ act('editModelPerson',()=>editModelPerson(f,f.people.find(p=>p.id===$('sourcePerson').value),source));
  function download(text,suffix){
   const url=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
   const link=document.createElement('a');link.href=url;link.download=f.code+suffix+'.canrisk.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -136,4 +140,58 @@ function showCanRiskInput(){
   try{download(currentCanRiskInput(f),'-current');$('error').textContent=''}
   catch(err){$('error').textContent=err.message}
  };
+}
+
+function editCanRiskFactors(f){
+ const settings=canRiskData(f);
+ const version=Number(settings.version.match(/CanRisk\s+(\d+)/i)[1]);
+ const available=canRiskFactors.filter(([key])=>version>=3||!['Stratus','Volpara','Ethnicity','PRS_PC'].includes(key));
+ modal('Target risk factors',select('factorKey','Risk factor',available.map(([key,label])=>[key,label]),available[0][0])+
+  '<div id="factorEntry"></div><p class="account-hint">Leave the value empty to remove this factor from the exported input.</p>',()=>{
+  const headers=updateCanRiskFactor(settings.headers,val('factorKey'),val('factorValue'));
+  f.canrisk={...settings,headers};
+  save();showCanRiskInput();return false;
+ },'Save factor');
+ function pick(){
+  const [key,label,type]=available.find(row=>row[0]===val('factorKey'));
+  const prefix='##'+key.toLowerCase()+'=';
+  const current=settings.headers.find(line=>line.toLowerCase().startsWith(prefix))?.slice(prefix.length)||'';
+  if(type.includes(' ')){
+   const choices=[['','Unspecified'],...type.split(' ').map(v=>[v,({Y:'Yes',N:key==='MHT_use'?'Never':'No',F:'Former use',E:'Current oestrogen-only',C:'Current combined or other'})[v]||v])];
+   if(current&&!choices.some(([v])=>v===current))choices.push([current,current]);
+   $('factorEntry').innerHTML=select('factorValue',label,choices,current);
+  }else{
+   $('factorEntry').innerHTML=input('factorValue',label,current,'text','maxlength="200"');
+   if(type==='prs')$('factorEntry').insertAdjacentHTML('beforeend','<small>Format: alpha=0.45, zscore=1.8</small>');
+  }
+ }
+ $('factorKey').onchange=pick;pick();
+}
+
+function editModelPerson(f,p,source){
+ const columns=canRiskData(f).columns,original=source.people.find(q=>q.id===p.id);
+ const choices=columns.filter(k=>/^(yob|ashkn|mztwin|BRCA[12]|PALB2|ATM|CHEK2|BARD1|RAD51[CD]|BRIP1|HOXB13|ER:PR:HER2:CK14:CK56)$/i.test(k));
+ const labels={yob:'Year of birth',ashkn:'Ashkenazi ancestry',mztwin:'Identical twin group','er:pr:her2:ck14:ck56':'Tumour pathology'};
+ modal('Model inputs · '+p.name,select('individualField','Field',choices.map(k=>[k,labels[k.toLowerCase()]||k]),choices[0])+'<div id="individualEntry"></div>',()=>{
+  const key=val('individualField');
+  const value=key.toLowerCase()==='er:pr:her2:ck14:ck56'?Array.from($('individualEntry').querySelectorAll('select'),e=>e.value).join(':'):val('individualValue');
+  setCanRiskIndividualField(f,p,key,value);save();showCanRiskInput();return false;
+ },'Save input');
+ function pick(){
+  const key=val('individualField'),type=key.toLowerCase(),value=modelPersonValues(columns,original,p)[columns.indexOf(key)];
+  const choice=(pairs)=>select('individualValue',labels[type]||key,pairs,value);
+  let html;
+  if(type==='yob')html=input('individualValue','Year of birth (0 if unknown)',value,'number','min="0" max="9999" step="1" required');
+  else if(type==='ashkn')html=choice([['0','No'],['1','Yes']]);
+  else if(type==='mztwin')html=choice([...('0123456789A')].map(v=>[v,v==='0'?'No group':'Group '+v]));
+  else if(type==='er:pr:her2:ck14:ck56')html=key.split(':').map((marker,i)=>select('marker'+i,marker,[['0','Unknown'],['N','Negative'],['P','Positive']],value.split(':')[i]||'0')).join('');
+  else{
+   const options=[['0:0','Untested']];
+   if(type==='hoxb13')options.push(['T:HET','Direct test · heterozygous'],['T:HOM','Direct test · homozygous'],['T:N','Direct test · negative']);
+   else for(const [code,name] of [['S','Mutation search'],['T','Direct test']])options.push([code+':P',name+' · positive'],[code+':N',name+' · negative']);
+   html=choice(options);
+  }
+  $('individualEntry').innerHTML=html;
+ }
+ $('individualField').onchange=pick;pick();
 }

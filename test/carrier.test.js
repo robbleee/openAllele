@@ -61,3 +61,14 @@ test('Wynne pedigree illustrates four generations and three distinct test histor
   const results=forPerson(f,id);assert.equal(results.length,1);assert.equal(results[0].percent??results[0].status,expected);
  }
 });
+test('age-specific reports select the intended target, preserve baseline and reject inconsistent risks',()=>{
+ const {parseRiskReport}=require('../public/carrier');
+ const f=family(),p=member(f,'carys'),raw=report(),key='breast cancer risk';
+ const row=percent=>({age:65,[key]:{decimal:percent/100,percent}});
+ Object.assign(raw.pedigree_result[0],{cancer_risks:[row(2.3)],baseline_cancer_risks:[row(1.1)]});
+ const outcome=parseRiskReport(raw,f,p);
+ assert.equal(outcome.disease,key);
+ p.canriskOutcomes={[key]:outcome.report};assert.equal(validateFamilies([f]),null);
+ assert.deepEqual(outcome.report.pedigree_result[0].baseline_cancer_risks,[row(1.1)]);
+ raw.pedigree_result[0].cancer_risks[0][key].decimal=0.99;assert.throws(()=>parseRiskReport(raw,f,p));
+});

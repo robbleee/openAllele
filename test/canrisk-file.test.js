@@ -44,3 +44,27 @@ test('malformed ancestry and ambiguous targets reject the import',()=>{
  assert.throws(()=>readCanRiskFile(data.replace('Ann\t0\tb','Ann\t1\tb')),/More than one target/);
  assert.throws(()=>readCanRiskFile(data.replace('Ann\t0\tb','Ann\t0\ta')),/Duplicate individual/);
 });
+test('changing a target factor preserves unrelated fields and original model inputs',()=>{
+ const {updateCanRiskFactor}=require('../public/canrisk-file');
+ const [f]=readCanRiskFile(example(4));
+ f.canrisk.headers=updateCanRiskFactor(f.canrisk.headers,'BMI','25.5');
+ f.canrisk.headers=updateCanRiskFactor(f.canrisk.headers,'Parity','0');
+ assert.deepEqual(readCanRiskFile(currentCanRiskInput(f))[0].canrisk.headers,['##BMI=25.5','##Parity=0']);
+ assert.deepEqual(readCanRiskFile(f.canrisk.original)[0].canrisk.headers,['##BMI=22']);
+ assert.throws(()=>updateCanRiskFactor([], 'PRS_BC','alpha=3, zscore=1'));
+ assert.deepEqual(updateCanRiskFactor(f.canrisk.headers,'BMI',''),['##Parity=0']);
+});
+test('native Kinfield trees export model fields and preserve both parental roles',()=>{
+ const {setCanRiskIndividualField}=require('../public/canrisk-file');
+ const f={code:'KF-0123456789AB',index:'daughter',people:[
+  {id:'dad',name:'Dad',sex:'M',age:60,living:true,variant:'',parents:[],diagnoses:[]},
+  {id:'mum',name:'Mum',sex:'F',age:59,living:true,variant:'',parents:[],diagnoses:[]},
+  {id:'daughter',name:'Alex',sex:'F',age:30,living:true,variant:'',parents:['mum','dad'],diagnoses:[]}
+ ]};
+ setCanRiskIndividualField(f,f.people[2],'BRCA1','T:N');
+ setCanRiskIndividualField(f,f.people[2],'Yob','1996');
+ const [reloaded]=readCanRiskFile(currentCanRiskInput(f)),target=reloaded.people[2];
+ assert.deepEqual(target.parents,['dad','mum']);assert.equal(target.id,reloaded.index);
+ assert.equal(target.variant,'CanRisk input · BRCA1 T:N');
+ assert.equal(target.canriskValues[10],'1996');
+});
